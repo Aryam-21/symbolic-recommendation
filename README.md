@@ -44,7 +44,8 @@ keeps a keyed tombstone to reject later retries. Every replica must use the same
 secret deletion key (at least 32 random bytes); losing or rotating it without
 migrating tombstones prevents the store from accepting requests. Tombstones are
 still sensitive, require controlled access and do not remove data from backups.
-Cross-service deployment, rule promotion and integration testing remain.
+The coordinated rule publication path has an opt-in local integration test;
+deployment and integration with the existing batch worker remain.
 
 The optional `python -m recommendation.cli.scoring_control` service exposes
 authenticated rule-library reads and reader deletion, using
@@ -67,9 +68,39 @@ python -m recommendation.cli.publish_rule_artifact --model model.json \
   --prepare --version 1 > candidate-rules.json
 ```
 
-After the backend stages and activates those rules, retrieve the actual active
-rows (including their assigned IDs), then publish the matching artifact to the
-scorer's database:
+The local Mindplex integration now supports a safer reserved-ID publication
+workflow. Stage the prepared facts with the admin-only backend
+`POST /internal/symbolic-recommendation/rules/{version}/stage` route, then call
+`POST /internal/symbolic-recommendation/rules/{version}/prepare` with the rule
+count. Save the response `data` object as `reservation.json`: its `activeRows`
+already contain the final IDs and normalized PostgreSQL REAL values. The old
+active version remains visible during the build.
+
+For a signed counted-mining bundle, prepare the scorer's build request:
+
+```bash
+python -m recommendation.cli.prepare_mindplex_build \
+  --reservation reservation.json --bundle bundle.json \
+  --publication-id build-1 > build-request.json
+```
+
+Submit the request to the scorer's rule-library-build job, using the publication
+token and publication ID as the idempotency key. After it succeeds, compare the
+ready artifact with the incumbent and have an admin review the evaluation.
+The admin calls the backend's `POST .../rules/{version}/activate` with
+`artifactId` and an `approval` object: first binding uses
+`{"mode":"bootstrap","reason":"..."}`; subsequent changes use
+`{"mode":"comparison","comparisonSha256":"sha256:...","incumbentArtifactId":"sha256-..."}`.
+The comparison hash identifies the reviewed report; this is an admin attestation,
+not a cryptographic proof that the report passed the review policy. The backend
+uses `RECOMMENDATION_RULE_ARTIFACT_URL` and `RECOMMENDATION_RULE_ARTIFACT_TOKEN`
+to fetch the descriptor directly from the scorer control service, verifies its source hash, and
+atomically commits the exact reserved active rows, rule pointer, artifact
+binding and approval. Stale preparations and competing activations fail closed.
+`GET .../rules/active` returns the pointer and matching rows from one database
+snapshot. Only a new version can replace a stale preparation.
+
+The older standalone path publishes an artifact from already-active source rows:
 
 ```bash
 python -m recommendation.cli.publish_rule_artifact --model model.json \
@@ -78,8 +109,9 @@ python -m recommendation.cli.publish_rule_artifact --model model.json \
 
 The publisher uses `SCORER_DATABASE_URL` and `SCORER_SERVICE_OWNER`, verifies
 the source rows and model with PeTTa, and prints the immutable descriptor.
-Use actual active source rows: the publisher does not create them or activate a
-library in Mindplex.
+That standalone publisher does not activate a library or bind it atomically in
+Mindplex. It is retained for replay and must not be used as the coordinated
+promotion path.
 The legacy v1 scoring policy remains available for exact replay. The v2 policy
 uses `history-by-recency.v1` timestamps and does not infer recent affinity from
 legacy numeric-ID order or undated interactions.
@@ -175,8 +207,8 @@ bundle may be rebuilt; key rotation and artifact cleanup are not automated.
 
 Source certification and distinct-reader counts remain caller attestations.
 An aggregate container memory limit, capacity testing at the full proposed
-input ceilings, Mindplex's historical-snapshot adapter, and its atomic
-active-version binding and promotion remain integration work. Agree the
+input ceilings, Mindplex's historical-snapshot adapter, and connecting the
+batch worker to the coordinated active binding remain integration work. Agree the
 provisional profile, signed bundle schema and calibration policy with the
 backend before enabling the service.
 
@@ -212,13 +244,10 @@ the code cannot establish when it was chosen. This check is for review only,
 not activation or proof of future performance. Chronology and outcome certification are caller attestations; hashes cannot
 prove that a snapshot actually existed before its impression.
 
-Mindplex currently creates new active fact IDs during `activateRuleVersion`.
-Artifacts hash the actual active rows including their IDs. Therefore an artifact
-bound to shadow-row IDs cannot safely be treated as the active artifact. The
-backend must atomically bind the active rule version to an artifact built from
-the corresponding final IDs; building after the pointer changes leaves a window
-without that binding. Do not promote based solely on the review check until the
-backend and scorer agree and test a safe cross-service publication protocol.
+Artifacts hash their source rows including IDs, so the coordinated workflow
+reserves final IDs before building rather than binding shadow-row IDs. The older
+`/v1/batch` bridge still loads a local frozen model; it does not automatically
+consume the backend's new active artifact binding.
 
 To run the receipt integration tests, set `RECOMMENDATION_RECEIPT_TEST_DSN` to
 an isolated PostgreSQL test database; the tests create and remove a separate

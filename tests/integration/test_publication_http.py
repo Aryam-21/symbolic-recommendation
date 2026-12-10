@@ -94,13 +94,10 @@ def test_real_mining_signed_bundle_and_atomic_build(service, tmp_path):
                                        (row['stvStrength'],row['stvConfidence'])).fetchone()
     row={**row,'id':'123','namespace':'rules:global','ruleVersion':7,'ruleStatus':'active',
          'stvStrength':strength,'stvConfidence':confidence}
-    build={'contract_version':'mindplex-rule-publication.v1','publication_id':'build-http-1',
-        'source':{'mining_run_id':req['mining_run_id'],'dataset_id':req['dataset']['dataset_id'],
-                  'dataset_sha256':req['dataset_sha256']},'rule_library':{'namespace':'rules:global','version':7},
-        'serializer_version':SERIALIZER,'scoring_policy_version':POLICY,
-        'source_facts_hash':source_facts_hash([row],version=7,count=1),'rule_rows':[row],
-        'rule_bindings':[{'candidate_id':rule['id'],'source_fact_id':'123','rule_id':rule['id']}],
-        'runtime_bundle':bundle,'limits':{'max_duration_ms':120000}}
+    from recommendation.cli.prepare_mindplex_build import prepare
+    reservation={'version':7,'activeRows':[row],
+                 'sourceHash':source_facts_hash([row],version=7,count=1)}
+    build=prepare(reservation,bundle,'build-http-1',120000)
     tampered=copy.deepcopy(build); tampered['runtime_bundle']['model_json'] += ' '
     assert call(service,'POST','/v1/recommendation/rule-library-builds',tampered,key=build['publication_id'])[0]==400
     assert call(service,'POST','/v1/recommendation/rule-library-builds',build,key=build['publication_id'])[0]==202
