@@ -35,6 +35,14 @@ def main():
             ensure_ascii=False,allow_nan=False).encode()).hexdigest()
         (directory/'model.json').write_text(json.dumps(model))
         (directory/'stage.json').write_text(json.dumps(prepare_source_rows(model,version=model['source_rule_version'])))
+    elif action == 'second':
+        model = json.loads((directory/'model.json').read_text())
+        model['source_rule_version'] += 1
+        payload = {key:value for key,value in model.items() if key != 'model_sha256'}
+        model['model_sha256'] = hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(',', ':'),
+            ensure_ascii=False,allow_nan=False).encode()).hexdigest()
+        (directory/'model.json').write_text(json.dumps(model))
+        (directory/'stage.json').write_text(json.dumps(prepare_source_rows(model,version=model['source_rule_version'])))
     elif action == 'publish':
         model = json.loads((directory/'model.json').read_text())
         reservation = json.loads((directory/'reservation.json').read_text())
@@ -58,6 +66,36 @@ def main():
         response = client.score(request,descriptor)
         assert response['results'][0]['status'] == 'proved'
         assert response['results'][0]['fired_rule_ids'] == descriptor['rule_ids']
+    elif action == 'batch':
+        import urllib.request
+        from recommendation.cli.mindplex_worker import ActiveModelScorer
+        from recommendation.tests.unit.integrations.test_mindplex import fixture
+        payload = fixture()
+        backend, token = os.environ['BRIDGE_BACKEND_URL'], os.environ['BRIDGE_BACKEND_TOKEN']
+        scorer = ActiveModelScorer(RuleArtifacts(os.environ['KNOWLEDGE_DATABASE_URL']), 'bridge-test', backend, token)
+        try:
+            try:
+                with scorer.pin() as pinned:
+                    old = pinned.score(payload)
+                    assert old['snapshot']['ruleLibrary']['artifact_id'] == os.environ['BRIDGE_PREVIOUS_ID']
+                    request = urllib.request.Request(backend + '/internal/symbolic-recommendation/rules/' +
+                        os.environ['BRIDGE_NEW_VERSION'] + '/activate', method='POST', data=json.dumps({
+                        'artifactId':os.environ['BRIDGE_NEW_ID'], 'approval':{'mode':'comparison',
+                        'comparisonSha256':'sha256:'+'1'*64, 'incumbentArtifactId':os.environ['BRIDGE_PREVIOUS_ID']}}).encode(),
+                        headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
+                    with urllib.request.urlopen(request, timeout=15) as response:
+                        assert response.status == 200
+            except RuntimeError as error:
+                assert 'changed during batch' in str(error)
+            else:
+                raise AssertionError('batch did not reject the concurrent promotion')
+            with scorer.pin() as pinned:
+                new = pinned.score(payload)
+                assert new['snapshot']['ruleLibrary']['artifact_id'] == os.environ['BRIDGE_NEW_ID']
+                assert new['ruleVersion'] == int(os.environ['BRIDGE_NEW_VERSION'])
+                assert len(new['recommendations']) == 2
+        finally:
+            scorer.close()
     else:
         raise ValueError('unknown fixture action')
 

@@ -44,8 +44,8 @@ keeps a keyed tombstone to reject later retries. Every replica must use the same
 secret deletion key (at least 32 random bytes); losing or rotating it without
 migrating tombstones prevents the store from accepting requests. Tombstones are
 still sensitive, require controlled access and do not remove data from backups.
-The coordinated rule publication path has an opt-in local integration test;
-deployment and integration with the existing batch worker remain.
+The coordinated rule publication and batch model-refresh paths have an opt-in
+local integration test; deployment remains.
 
 The optional `python -m recommendation.cli.scoring_control` service exposes
 authenticated rule-library reads and reader deletion, using
@@ -207,8 +207,7 @@ bundle may be rebuilt; key rotation and artifact cleanup are not automated.
 
 Source certification and distinct-reader counts remain caller attestations.
 An aggregate container memory limit, capacity testing at the full proposed
-input ceilings, Mindplex's historical-snapshot adapter, and connecting the
-batch worker to the coordinated active binding remain integration work. Agree the
+input ceilings and Mindplex's historical-snapshot adapter remain integration work. Agree the
 provisional profile, signed bundle schema and calibration policy with the
 backend before enabling the service.
 
@@ -245,9 +244,15 @@ not activation or proof of future performance. Chronology and outcome certificat
 prove that a snapshot actually existed before its impression.
 
 Artifacts hash their source rows including IDs, so the coordinated workflow
-reserves final IDs before building rather than binding shadow-row IDs. The older
-`/v1/batch` bridge still loads a local frozen model; it does not automatically
-consume the backend's new active artifact binding.
+reserves final IDs before building rather than binding shadow-row IDs. The
+`/v1/batch` bridge reads this binding and loads the corresponding immutable
+package from the scorer's artifact database. It pins one version per batch,
+rejects a batch if the binding changes, and refreshes before the next batch.
+The backend checks the binding on receipt and again before returning a stored
+run. These checks span separate databases and are not a distributed transaction.
+Start `recommendation.cli.mindplex_worker --backend-url ...` with
+`MINDPLEX_API_TOKEN`, `SYMBOLIC_SCORER_TOKEN`, `SCORER_DATABASE_URL` and
+`SCORER_SERVICE_OWNER`; the owner and database must match the artifact service.
 
 To run the receipt integration tests, set `RECOMMENDATION_RECEIPT_TEST_DSN` to
 an isolated PostgreSQL test database; the tests create and remove a separate

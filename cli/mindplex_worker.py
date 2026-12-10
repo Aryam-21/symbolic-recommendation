@@ -8,6 +8,7 @@ import json
 import os
 import signal
 import threading
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -64,11 +65,78 @@ def fetch_hydration(base_url, token, user_id, *, timeout=30):
         raise ValueError("invalid Mindplex hydration response") from error
 
 
-def score_users(scorer, base_url, backend_token, user_ids):
+def fetch_active_library(base_url, token, *, timeout=30):
+    """Read the backend's atomically bound descriptor and exact source rows."""
+    from ..integrations.rule_hash import source_facts_hash
+    request = Request(_backend_url(base_url) + "/internal/symbolic-recommendation/rules/active",
+                      headers={"Authorization": f"Bearer {token}"})
+    try:
+        with build_opener(_NoRedirect).open(request, timeout=timeout) as response:
+            raw = response.read(MAX_BACKEND_BYTES + 1)
+    except (HTTPError, URLError, TimeoutError) as error:
+        raise RuntimeError("Mindplex active rule read failed") from error
+    if len(raw) > MAX_BACKEND_BYTES:
+        raise ValueError("Mindplex active rule response exceeds limit")
+    try:
+        value = json.loads(raw)["data"]
+        descriptor, rows = value["descriptor"], value["rows"]
+        if (not isinstance(descriptor, dict) or descriptor.get("status") != "ready"
+                or descriptor.get("namespace") != "rules:global" or not isinstance(rows, list)
+                or descriptor.get("rule_count") != len(rows)
+                or source_facts_hash(rows, version=descriptor.get("version"), count=len(rows)) != descriptor.get("source_facts_hash")):
+            raise ValueError("invalid active rule binding")
+        return descriptor
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("invalid Mindplex active rule response") from error
+
+
+class ActiveModelScorer:
+    """Pin a verified immutable artifact for one batch; never serve stale fallback."""
+    def __init__(self, catalog, owner, backend_url, backend_token):
+        self.catalog, self.owner = catalog, owner
+        self.backend_url, self.backend_token = backend_url, backend_token
+        self.descriptor = self.scorer = None
+
+    @contextmanager
+    def pin(self):
+        descriptor = fetch_active_library(self.backend_url, self.backend_token)
+        if descriptor != self.descriptor:
+            saved = self.catalog.get(owner=self.owner, artifact_id=descriptor.get("artifact_id"))
+            if saved is None or saved[0] != descriptor:
+                raise ValueError("active artifact is unavailable or mismatched")
+            replacement = MindplexScorer(saved[1])
+            if (replacement.lab.version != descriptor["version"]
+                    or replacement.lab._serving_model_sha256 != saved[1].get("model_sha256")):
+                replacement.close()
+                raise ValueError("active model version or digest mismatch")
+            old = self.scorer
+            self.scorer, self.descriptor = replacement, descriptor
+            if old is not None:
+                old.close()
+        yield self
+        if fetch_active_library(self.backend_url, self.backend_token) != descriptor:
+            raise RuntimeError("active rule library changed during batch")
+
+    def score(self, payload):
+        result = self.scorer.score(payload)
+        result["snapshot"]["ruleLibrary"] = {key:self.descriptor[key] for key in
+            ("namespace", "version", "artifact_id", "sha256", "source_facts_hash")}
+        return result
+
+    def close(self):
+        if self.scorer is not None:
+            self.scorer.close()
+
+
+def _validate_users(user_ids):
     if (not isinstance(user_ids, list) or not 1 <= len(user_ids) <= MAX_USERS
             or any(type(user_id) is not int or not 1 <= user_id <= 2**53 - 1 for user_id in user_ids)
             or len(set(user_ids)) != len(user_ids)):
         raise ValueError("userIds must contain 1-20 unique positive integer IDs")
+
+
+def score_users(scorer, base_url, backend_token, user_ids):
+    _validate_users(user_ids)
     results = []
     for user_id in user_ids:
         try:
@@ -117,15 +185,17 @@ def handler_for(scorer, base_url, backend_token, worker_token):
                 body = json.loads(self.rfile.read(length))
                 if not isinstance(body, dict) or set(body) != {"userIds"}:
                     raise ValueError
+                _validate_users(body["userIds"])
             except (ValueError, TypeError, UnicodeDecodeError):
                 return self.send_json(400, {"error": "invalid request"})
             if not gate.acquire(blocking=False):
                 return self.send_json(503, {"error": "scorer busy"})
             try:
                 try:
-                    results = score_users(scorer, base_url, backend_token, body["userIds"])
-                except ValueError:
-                    return self.send_json(400, {"error": "invalid request"})
+                    with scorer.pin() as pinned:
+                        results = score_users(pinned, base_url, backend_token, body["userIds"])
+                except Exception:
+                    return self.send_json(503, {"error": "active rule library unavailable or changed"})
                 self.send_json(200, {"results": results})
             finally:
                 gate.release()
@@ -135,20 +205,19 @@ def handler_for(scorer, base_url, backend_token, worker_token):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", required=True, help="validated frozen serving-model JSON")
     parser.add_argument("--backend-url", required=True)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7071)
     args = parser.parse_args()
     backend_token = os.environ.get("MINDPLEX_API_TOKEN", "")
     worker_token = os.environ.get("SYMBOLIC_SCORER_TOKEN", "")
+    dsn, owner = os.environ.get("SCORER_DATABASE_URL", ""), os.environ.get("SCORER_SERVICE_OWNER", "")
     if (not backend_token or len(worker_token.encode("utf-8")) < 32
-            or any(c in backend_token + worker_token for c in "\r\n") or not 1 <= args.port <= 65535):
-        parser.error("MINDPLEX_API_TOKEN and SYMBOLIC_SCORER_TOKEN (at least 32 characters) are required")
+            or not dsn or not owner or any(c in backend_token + worker_token for c in "\r\n") or not 1 <= args.port <= 65535):
+        parser.error("MINDPLEX_API_TOKEN, SYMBOLIC_SCORER_TOKEN, SCORER_DATABASE_URL and SCORER_SERVICE_OWNER are required")
     _backend_url(args.backend_url)
-    with open(args.model, encoding="utf-8") as stream:
-        model = json.load(stream)
-    scorer = MindplexScorer(model)
+    from ..integrations.rule_artifacts import RuleArtifacts
+    scorer = ActiveModelScorer(RuleArtifacts(dsn), owner, args.backend_url, backend_token)
     server = ThreadingHTTPServer((args.host, args.port),
                                  handler_for(scorer, args.backend_url, backend_token, worker_token))
     def stop(_signum, _frame):
