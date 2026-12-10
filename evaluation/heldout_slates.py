@@ -3,6 +3,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 import hashlib
 import math
+import random
 import re
 
 import rfc8785
@@ -118,7 +119,50 @@ def _auc(results, outcomes):
     return wins / (len(positive) * len(negative))
 
 
-def evaluate(manifest, incumbent, challenger, score):
+def _validate_policy(policy):
+    fields = {'schema_version', 'minimum_impressions', 'minimum_readers', 'minimum_coverage',
+              'minimum_auc_delta', 'bootstrap_samples'}
+    if not isinstance(policy, dict) or set(policy) != fields or policy['schema_version'] != 'mindplex-promotion-policy.v1':
+        raise ValueError('invalid promotion policy')
+    for name in ('minimum_impressions', 'minimum_readers', 'bootstrap_samples'):
+        if type(policy[name]) is not int or policy[name] < 1:
+            raise ValueError('invalid promotion policy count')
+    if policy['minimum_readers'] < 2 or not 100 <= policy['bootstrap_samples'] <= 10000:
+        raise ValueError('invalid promotion policy sampling')
+    for name in ('minimum_coverage', 'minimum_auc_delta'):
+        value = policy[name]
+        if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1:
+            raise ValueError('invalid promotion policy threshold')
+
+
+def _promotion_check(policy, compared, coverage, manifest_hash):
+    """Evaluate a predeclared policy; this does not authorize activation."""
+    clusters = {}
+    for user, base, challenger in compared:
+        total, count = clusters.get(user, (0.0, 0))
+        clusters[user] = (total + challenger - base, count + 1)
+    checks = {'minimum_impressions': len(compared) >= policy['minimum_impressions'],
+              'minimum_readers': len(clusters) >= policy['minimum_readers'],
+              'minimum_coverage': all(value[0] / value[1] >= policy['minimum_coverage']
+                                      for value in coverage.values())}
+    lower = None
+    if len(clusters) >= 2:
+        values = [clusters[key] for key in sorted(clusters)]
+        rng = random.Random(int(manifest_hash[7:], 16))
+        samples = []
+        for _ in range(policy['bootstrap_samples']):
+            chosen = rng.choices(values, k=len(values))
+            samples.append(math.fsum(row[0] for row in chosen) / sum(row[1] for row in chosen))
+        samples.sort()
+        lower = samples[int(.025 * (len(samples) - 1))]
+    checks['minimum_auc_delta'] = lower is not None and lower > policy['minimum_auc_delta']
+    return {'policy': deepcopy(policy), 'policy_sha256': 'sha256:' + hashlib.sha256(rfc8785.dumps(policy)).hexdigest(),
+            'eligible_readers': len(clusters), 'delta_lower_95_percentile': lower,
+            'checks': checks, 'eligible_for_review': all(checks.values()),
+            'meaning': 'Paired reader-cluster bootstrap is descriptive for the sampled population; human review and backend activation are separate.'}
+
+
+def evaluate(manifest, incumbent, challenger, score, *, promotion_policy=None):
     """Score both artifacts on every identical slate and return paired macro AUC.
 
     `score(request, descriptor)` must invoke the real scorer; this function
@@ -126,6 +170,10 @@ def evaluate(manifest, incumbent, challenger, score):
     partially scored dataset cannot be mistaken for a complete evaluation.
     """
     manifest_hash = validate_manifest(manifest)
+    if promotion_policy is not None:
+        _validate_policy(promotion_policy)
+    if incumbent.get('artifact_id') == challenger.get('artifact_id'):
+        raise ValueError('incumbent and challenger must differ')
     compared, excluded, coverage = [], 0, {'incumbent': [0, 0], 'challenger': [0, 0]}
     readers, outcome_counts = set(), {'opened':0, 'not_opened':0, 'unknown':0}
     for slate in manifest['slates']:
@@ -144,12 +192,12 @@ def evaluate(manifest, incumbent, challenger, score):
         if pair[0] is None:
             excluded += 1
         else:
-            compared.append(pair)
+            compared.append((slate['request']['user_id'], *pair))
     if not compared:
         raise ValueError('no impressions contain both opened and not-opened candidates')
-    base = math.fsum(pair[0] for pair in compared) / len(compared)
-    candidate = math.fsum(pair[1] for pair in compared) / len(compared)
-    return {'schema_version':'mindplex-heldout-comparison.v1', 'evaluation_id':manifest['evaluation_id'],
+    base = math.fsum(pair[1] for pair in compared) / len(compared)
+    candidate = math.fsum(pair[2] for pair in compared) / len(compared)
+    result = {'schema_version':'mindplex-heldout-comparison.v1', 'evaluation_id':manifest['evaluation_id'],
             'manifest_sha256':manifest_hash, 'outcome_policy_version':manifest['outcome_policy_version'],
             'incumbent_artifact_id':incumbent['artifact_id'], 'challenger_artifact_id':challenger['artifact_id'],
             'slates_scored':len(manifest['slates']), 'distinct_readers':len(readers),
@@ -161,3 +209,6 @@ def evaluate(manifest, incumbent, challenger, score):
             'promotion_decision':'not_made',
             'limitations':['Snapshot timing and label certification are caller attestations',
                            'Logged-slate AUC does not establish online or counterfactual quality']}
+    if promotion_policy is not None:
+        result['promotion_review'] = _promotion_check(promotion_policy, compared, coverage, manifest_hash)
+    return result

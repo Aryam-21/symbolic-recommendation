@@ -61,6 +61,7 @@ def main():
     parser.add_argument('--scorer-url',required=True)
     parser.add_argument('--incumbent',required=True)
     parser.add_argument('--challenger',required=True)
+    parser.add_argument('--promotion-policy',help='Predeclared JSON review policy; never activates a rule library')
     args=parser.parse_args()
     try:
         path=Path(args.manifest)
@@ -68,7 +69,14 @@ def main():
             raise ValueError('manifest exceeds size limit')
         manifest=json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=_object,parse_constant=_nonfinite)
         client=ScorerClient(args.scorer_url,os.environ.get('SCORER_SERVICE_TOKEN',''))
-        result=evaluate(manifest,client.library(args.incumbent),client.library(args.challenger),client.score)
+        policy = None
+        if args.promotion_policy:
+            policy_path = Path(args.promotion_policy)
+            if policy_path.stat().st_size > 16384:
+                raise ValueError('promotion policy exceeds size limit')
+            policy = json.loads(policy_path.read_text(encoding='utf-8'),object_pairs_hook=_object,parse_constant=_nonfinite)
+        result=evaluate(manifest,client.library(args.incumbent),client.library(args.challenger),client.score,
+                        promotion_policy=policy)
         print(json.dumps(result,sort_keys=True,separators=(',',':'),allow_nan=False))
     except (ValueError,KeyError,RuntimeError,OSError) as error:
         print(str(error),file=sys.stderr)

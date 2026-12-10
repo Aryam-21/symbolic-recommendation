@@ -185,7 +185,8 @@ To compare two prepared artifacts without changing the active version:
 ```bash
 python -m recommendation.cli.evaluate_challenger \
   --manifest heldout-slates.json --scorer-url http://127.0.0.1:7072 \
-  --incumbent sha256-... --challenger sha256-...
+  --incumbent sha256-... --challenger sha256-... \
+  --promotion-policy review-policy.json
 ```
 
 `SCORER_SERVICE_TOKEN` authenticates these calls. The `mindplex-heldout-slates.v1`
@@ -199,8 +200,25 @@ every candidate ID to `opened`, `not_opened`, or `unknown`. The comparison submi
 facts and candidates to both artifacts and reports macro impression AUC, proof
 coverage, labelled counts and exclusions. AUC compares the returned scores and
 counts ties as half; these scores are not asserted to be probabilities. It makes
-no promotion decision. Chronology and outcome certification are caller attestations; hashes cannot
+no promotion decision. The optional review policy is a JSON object with
+`schema_version: "mindplex-promotion-policy.v1"`, integer `minimum_impressions`,
+`minimum_readers` (at least 2), and `bootstrap_samples` (100–10000), plus
+`minimum_coverage` and `minimum_auc_delta` between 0 and 1. The check reports
+whether both artifacts meet the coverage requirement and the paired 95% lower
+bootstrap percentile of the macro AUC difference exceeds the specified delta.
+Bootstrap sampling is clustered by reader and uses a deterministic seed from
+the manifest. Set and record the policy before examining evaluation results;
+the code cannot establish when it was chosen. This check is for review only,
+not activation or proof of future performance. Chronology and outcome certification are caller attestations; hashes cannot
 prove that a snapshot actually existed before its impression.
+
+Mindplex currently creates new active fact IDs during `activateRuleVersion`.
+Artifacts hash the actual active rows including their IDs. Therefore an artifact
+bound to shadow-row IDs cannot safely be treated as the active artifact. The
+backend must atomically bind the active rule version to an artifact built from
+the corresponding final IDs; building after the pointer changes leaves a window
+without that binding. Do not promote based solely on the review check until the
+backend and scorer agree and test a safe cross-service publication protocol.
 
 To run the receipt integration tests, set `RECOMMENDATION_RECEIPT_TEST_DSN` to
 an isolated PostgreSQL test database; the tests create and remove a separate

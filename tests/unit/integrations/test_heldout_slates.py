@@ -95,3 +95,38 @@ def test_scorer_failure_aborts_comparison():
     with pytest.raises(RuntimeError,match='unavailable'):
         evaluate(manifest,base,candidate,failing)
     assert len(calls)==2 and calls[0] != calls[1]
+
+
+def test_predeclared_review_gate_uses_paired_reader_clusters():
+    manifest,base,candidate=fixture()
+    second=deepcopy(manifest['slates'][0]); second['impression_id']='impression-2'
+    # Input facts are scoped to user 7; use a second impression for the
+    # same reader to show that impressions alone cannot satisfy reader count.
+    manifest['slates'].append(second)
+    policy={'schema_version':'mindplex-promotion-policy.v1', 'minimum_impressions':2,
+            'minimum_readers':2, 'minimum_coverage':0.0, 'minimum_auc_delta':0.0,
+            'bootstrap_samples':100}
+    review=evaluate(manifest,base,candidate,fake_score,promotion_policy=policy)['promotion_review']
+    assert review['eligible_readers']==1 and not review['eligible_for_review']
+    assert review['delta_lower_95_percentile'] is None
+
+    # Make a second valid user-scoped request.
+    second['request']['user_id']='8'
+    for fact in second['request']['user_facts']:
+        fact['namespace']='user:8'; fact['subject']='user:8'
+    review=evaluate(manifest,base,candidate,fake_score,promotion_policy=policy)['promotion_review']
+    assert review['eligible_for_review'] and review['delta_lower_95_percentile']==1
+    assert review==evaluate(manifest,base,candidate,fake_score,promotion_policy=policy)['promotion_review']
+    policy['minimum_coverage']=0.1
+    assert not evaluate(manifest,base,candidate,fake_score,promotion_policy=policy)['promotion_review']['eligible_for_review']
+    assert not evaluate(manifest,candidate,base,fake_score,promotion_policy={**policy,'minimum_coverage':0})['promotion_review']['eligible_for_review']
+
+
+def test_invalid_policy_and_identical_artifacts_fail_before_scoring():
+    manifest,base,candidate=fixture()
+    def never(*_):
+        raise AssertionError('must fail before scoring')
+    with pytest.raises(ValueError,match='policy'):
+        evaluate(manifest,base,candidate,never,promotion_policy={})
+    with pytest.raises(ValueError,match='must differ'):
+        evaluate(manifest,base,base,never)
