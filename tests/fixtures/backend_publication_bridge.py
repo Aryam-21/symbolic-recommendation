@@ -67,12 +67,14 @@ def main():
         assert response['results'][0]['status'] == 'proved'
         assert response['results'][0]['fired_rule_ids'] == descriptor['rule_ids']
     elif action == 'batch':
+        import threading
+        from http.server import ThreadingHTTPServer
         import urllib.request
-        from recommendation.cli.mindplex_worker import ActiveModelScorer
+        from recommendation.cli import mindplex_worker as worker
         from recommendation.tests.unit.integrations.test_mindplex import fixture
         payload = fixture()
         backend, token = os.environ['BRIDGE_BACKEND_URL'], os.environ['BRIDGE_BACKEND_TOKEN']
-        scorer = ActiveModelScorer(RuleArtifacts(os.environ['KNOWLEDGE_DATABASE_URL']), 'bridge-test', backend, token)
+        scorer = worker.ActiveModelScorer(RuleArtifacts(os.environ['KNOWLEDGE_DATABASE_URL']), 'bridge-test', backend, token)
         try:
             try:
                 with scorer.pin() as pinned:
@@ -94,6 +96,18 @@ def main():
                 assert new['snapshot']['ruleLibrary']['artifact_id'] == os.environ['BRIDGE_NEW_ID']
                 assert new['ruleVersion'] == int(os.environ['BRIDGE_NEW_VERSION'])
                 assert len(new['recommendations']) == 2
+            worker.fetch_hydration = lambda *_args: payload
+            server = ThreadingHTTPServer(('127.0.0.1',0), worker.handler_for(scorer,backend,token,'test-worker-token'))
+            thread = threading.Thread(target=server.serve_forever,daemon=True); thread.start()
+            try:
+                request = urllib.request.Request(f'http://127.0.0.1:{server.server_port}/v1/batch',
+                    data=b'{"userIds":[7]}', method='POST',
+                    headers={'Authorization':'Bearer test-worker-token','Content-Type':'application/json'})
+                with urllib.request.urlopen(request,timeout=60) as response:
+                    result = json.load(response)['results'][0]
+                assert result['error'] is None and result['result']['snapshot']['ruleLibrary']['artifact_id'] == os.environ['BRIDGE_NEW_ID']
+            finally:
+                server.shutdown(); server.server_close(); thread.join(timeout=5)
         finally:
             scorer.close()
     else:
