@@ -44,8 +44,8 @@ keeps a keyed tombstone to reject later retries. Every replica must use the same
 secret deletion key (at least 32 random bytes); losing or rotating it without
 migrating tombstones prevents the store from accepting requests. Tombstones are
 still sensitive, require controlled access and do not remove data from backups.
-The coordinated rule publication and batch model-refresh paths have an opt-in
-local integration test; deployment remains.
+The coordinated rule publication and scorer paths have an opt-in local
+integration test; deployment remains.
 
 The optional `python -m recommendation.cli.scoring_control` service exposes
 authenticated rule-library reads and reader deletion, using
@@ -93,8 +93,8 @@ The admin calls the backend's `POST .../rules/{version}/activate` with
 `{"mode":"comparison","comparisonSha256":"sha256:...","incumbentArtifactId":"sha256-..."}`.
 The comparison hash identifies the reviewed report; this is an admin attestation,
 not a cryptographic proof that the report passed the review policy. The backend
-uses `RECOMMENDATION_RULE_ARTIFACT_URL` and `RECOMMENDATION_RULE_ARTIFACT_TOKEN`
-to fetch the descriptor directly from the scorer control service, verifies its source hash, and
+uses `SYMBOLIC_SCORER_URL` and `SYMBOLIC_SCORER_API_KEY` to fetch the descriptor
+directly from the scorer control service, verifies its source hash, and
 atomically commits the exact reserved active rows, rule pointer, artifact
 binding and approval. Stale preparations and competing activations fail closed.
 `GET .../rules/active` returns the pointer and matching rows from one database
@@ -245,14 +245,15 @@ prove that a snapshot actually existed before its impression.
 
 Artifacts hash their source rows including IDs, so the coordinated workflow
 reserves final IDs before building rather than binding shadow-row IDs. The
-`/v1/batch` bridge reads this binding and loads the corresponding immutable
-package from the scorer's artifact database. It pins one version per batch,
-rejects a batch if the binding changes, and refreshes before the next batch.
-The backend checks the binding on receipt and again before returning a stored
-run. These checks span separate databases and are not a distributed transaction.
-Start `recommendation.cli.mindplex_worker --backend-url ...` with
-`MINDPLEX_API_TOKEN`, `SYMBOLIC_SCORER_TOKEN`, `SCORER_DATABASE_URL` and
-`SCORER_SERVICE_OWNER`; the owner and database must match the artifact service.
+current Mindplex backend has its own shadow-scoring client: it sends requests
+directly to `/v1/recommendation/score-slates` and checks the pinned rule hash.
+Its scheduler can resolve the active artifact with
+`SYMBOLIC_SHADOW_ARTIFACT_ID=active` on the accompanying backend review branch.
+
+The separate `/v1/batch` bridge supports an earlier backend adapter with
+`/internal/symbolic-recommendation/input`; the current backend branch does not
+provide that endpoint. Do not point this bridge at the current branch without
+implementing and verifying that hydration contract.
 
 To run the receipt integration tests, set `RECOMMENDATION_RECEIPT_TEST_DSN` to
 an isolated PostgreSQL test database; the tests create and remove a separate
