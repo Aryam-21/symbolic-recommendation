@@ -89,14 +89,18 @@ def test_real_mining_signed_bundle_and_atomic_build(service, tmp_path):
     rule=next(item for item in model['point_rules'] if item['premises']==[['topic','topic:3']])
     source_rows=prepare_source_rows(model,version=1)
     row=next(item for item in source_rows if item['subject']==rule['id'])
-    with psycopg.connect(service[2].dsn) as db:
-        strength,confidence=db.execute('SELECT %s::real::double precision,%s::real::double precision',
-                                       (row['stvStrength'],row['stvConfidence'])).fetchone()
-    row={**row,'id':'123','namespace':'rules:global','ruleVersion':7,'ruleStatus':'active',
-         'stvStrength':strength,'stvConfidence':confidence}
+    def active(source, identifier, version=7):
+        with psycopg.connect(service[2].dsn) as db:
+            strength,confidence=db.execute('SELECT %s::real::double precision,%s::real::double precision',
+                                           (source['stvStrength'],source['stvConfidence'])).fetchone()
+        return {**source,'id':str(identifier),'namespace':'rules:global','ruleVersion':version,'ruleStatus':'active',
+                'stvStrength':strength,'stvConfidence':confidence}
+    row=active(row,123)
+    retained=[active(item,125+index) for index,item in enumerate(mined['result']['retained_rule_rows'])]
+    staged=[row,*retained]
     from recommendation.cli.prepare_mindplex_build import prepare
-    reservation={'version':7,'activeRows':[row],
-                 'sourceHash':source_facts_hash([row],version=7,count=1)}
+    reservation={'version':7,'activeRows':staged,
+                 'sourceHash':source_facts_hash(staged,version=7,count=len(staged))}
     build=prepare(reservation,bundle,'build-http-1',120000)
     tampered=copy.deepcopy(build); tampered['runtime_bundle']['model_json'] += ' '
     assert call(service,'POST','/v1/recommendation/rule-library-builds',tampered,key=build['publication_id'])[0]==400
@@ -105,13 +109,14 @@ def test_real_mining_signed_bundle_and_atomic_build(service, tmp_path):
     assert built['state']=='succeeded', built
     descriptor=built['descriptor']
     saved=service[3].get(owner='test-owner',artifact_id=descriptor['artifact_id'])
-    assert saved and saved[0]==descriptor and len(saved[1]['point_rules'])==1
+    assert saved and saved[0]==descriptor and len(saved[1]['point_rules'])==len(staged)
     from recommendation.integrations.rule_hash import scoring_input_hash
     from recommendation.tests.integration.test_scoring_contract import _request
     score, _ = _request()
     score['serializer_version'] = SERIALIZER
     score['scoring_policy_version'] = POLICY
     score['rule_library'] = {key:descriptor[key] for key in ('namespace','version','artifact_id','sha256')}
+    score['hydration']['rules']['fact_count'] = len(staged)
     score['limits'] = {'execution_timeout_ms':15000, 'max_derivations':20000}
     score['input_hash'] = scoring_input_hash(score)
     connection=http.client.HTTPConnection('127.0.0.1',service[0],timeout=20)
@@ -129,24 +134,22 @@ def test_real_mining_signed_bundle_and_atomic_build(service, tmp_path):
     assert call(service,'POST','/v1/recommendation/rule-library-builds',build,key=build['publication_id'])==(200,built)
     other=next(item for item in model['point_rules'] if item['premises']==[['topic','topic:2']])
     second_row=next(item for item in source_rows if item['subject']==other['id'])
-    with psycopg.connect(service[2].dsn) as db:
-        st,cf=db.execute('SELECT %s::real::double precision,%s::real::double precision',
-                         (second_row['stvStrength'],second_row['stvConfidence'])).fetchone()
-    second_row={**second_row,'id':'124','namespace':'rules:global','ruleVersion':7,'ruleStatus':'active',
-                'stvStrength':st,'stvConfidence':cf}
+    second_row=active(second_row,124)
+    competing_rows=[second_row,*retained]
     competing=copy.deepcopy(build); competing['publication_id']='build-conflict'
-    competing['rule_rows']=[second_row]
-    competing['rule_bindings']=[{'candidate_id':other['id'],'source_fact_id':'124','rule_id':other['id']}]
-    competing['source_facts_hash']=source_facts_hash([second_row],version=7,count=1)
+    competing['rule_rows']=competing_rows
+    competing['rule_bindings']=[{'candidate_id':item['subject'],'source_fact_id':item['id'],'rule_id':item['subject']}
+                                for item in competing_rows]
+    competing['source_facts_hash']=source_facts_hash(competing_rows,version=7,count=len(competing_rows))
     assert call(service,'POST','/v1/recommendation/rule-library-builds',competing,key='build-conflict')[0]==202
     conflict=wait_terminal(service,'/v1/recommendation/rule-library-builds/build-conflict')
     assert conflict['state']=='failed' and conflict['error']['code']=='artifact_conflict'
-    second_row['ruleVersion']=8
+    challenger_rows=[{**item,'ruleVersion':8} for item in competing_rows]
     challenger=copy.deepcopy(competing)
     challenger['publication_id']='build-challenger'
     challenger['rule_library']['version']=8
-    challenger['rule_rows']=[second_row]
-    challenger['source_facts_hash']=source_facts_hash([second_row],version=8,count=1)
+    challenger['rule_rows']=challenger_rows
+    challenger['source_facts_hash']=source_facts_hash(challenger_rows,version=8,count=len(challenger_rows))
     assert call(service,'POST','/v1/recommendation/rule-library-builds',challenger,key='build-challenger')[0]==202
     challenger_result=wait_terminal(service,'/v1/recommendation/rule-library-builds/build-challenger')
     assert challenger_result['state']=='succeeded', challenger_result

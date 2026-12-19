@@ -87,6 +87,9 @@ def _select_model(model, bindings, version):
     _verify_model_digest(model)
     selected = {binding['rule_id'] for binding in bindings}
     model = deepcopy(model)
+    retained = set(model.get('global_mining', {}).get('retained_rule_ids', []))
+    if not retained <= selected:
+        raise ValueError('retained history rules must be staged and bound')
     points, sources = model['point_rules'], model['compiled_point_rules']
     if len(points) != len(sources) or model['pair_rules']:
         raise ValueError('unsupported counted model')

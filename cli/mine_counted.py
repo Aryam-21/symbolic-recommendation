@@ -34,10 +34,14 @@ def _worker(request, template, version):
         petta.load_metta_file(str(MINER_DIR / filename))
     result = mine_counted(petta, request)
     bundle = None
+    retained_rows = []
     if result['candidate_rules']:
         model = build_model(result, template, version=version)
         validate_grounded_model(model)
-        prepare_source_rows(model, version=version)
+        rows = prepare_source_rows(model, version=version)
+        retained = set(model['global_mining']['retained_rule_ids'])
+        retained_rows = [{**row, 'source': 'recommendation-template@v1'}
+                         for row in rows if row['subject'] in retained]
         _validate_native_model(model)
         bundle = {'schema_version': 'recommendation-counted-bundle.v1',
                   'dataset_id': request['dataset']['dataset_id'],
@@ -47,7 +51,8 @@ def _worker(request, template, version):
     return {'contract_version': request['contract_version'], 'mining_run_id': request['mining_run_id'],
             'mining_profile_version': request['mining_profile_version'],
             'dataset_id': request['dataset']['dataset_id'], 'dataset_sha256': request['dataset_sha256'],
-            'state': 'succeeded', 'result': {**result, 'runtime_bundle': bundle}, 'error': None}
+            'state': 'succeeded', 'result': {**result, 'retained_rule_rows': retained_rows,
+                                              'runtime_bundle': bundle}, 'error': None}
 
 
 def main():

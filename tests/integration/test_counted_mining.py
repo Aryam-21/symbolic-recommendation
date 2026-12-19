@@ -18,14 +18,14 @@ def request():
                                'through': '2026-11-28T00:00:00.000Z',
                                'evaluated_at': '2026-11-30T00:00:00.000Z'},
         'selection_policy_version': 'first-opportunity-per-reader-post.v1',
-        'aggregation_policy_version': 'example-certified-joint-counts.v2',
-        'outcome_policy_version': 'example-certified-open-window.v1',
+        'aggregation_policy_version': 'joint-opportunity-counts.v2',
+        'outcome_policy_version': 'complete-feed-session-opens.v1',
         'negative_labels_certified': True, 'selection_limited': False,
         'cells': [
             {'format': 'article', 'topic_ids': [2, 3], 'category_ids': [7], 'opportunities': 60,
-             'opened': 24, 'not_opened': 16, 'unknown': 20, 'distinct_readers': 20},
+             'opened': 24, 'not_opened': 16, 'unknown': 20, 'distinct_readers': 20, 'labelled_readers': 20},
             {'format': 'video', 'topic_ids': [2], 'category_ids': [8], 'opportunities': 50,
-             'opened': 12, 'not_opened': 28, 'unknown': 10, 'distinct_readers': 25},
+             'opened': 12, 'not_opened': 28, 'unknown': 10, 'distinct_readers': 25, 'labelled_readers': 25},
         ],
     }
     return {'contract_version': 'mindplex-mining.v1', 'mining_run_id': 'mine-test',
@@ -54,6 +54,37 @@ def test_validation_refuses_inconsistent_or_unsettled_input():
     for item in variants:
         with pytest.raises(ValueError):
             validate_request(item)
+
+
+def test_backend_policy_requires_distinct_labelled_readers():
+    data = request()
+    dataset = data['dataset']
+    dataset['aggregation_policy_version'] = 'joint-opportunity-counts.v2'
+    dataset['outcome_policy_version'] = 'complete-feed-session-opens.v1'
+    for cell in dataset['cells']:
+        cell['labelled_readers'] = cell['distinct_readers']
+    # Unknown-only readers count as distinct, not as labelled evidence.
+    dataset['cells'][0]['distinct_readers'] = 30
+    assert validate_request(rehash(data))['labelled_opportunities'] == 80
+    unsafe = deepcopy(data)
+    unsafe['dataset']['cells'][0]['labelled_readers'] = 9
+    with pytest.raises(ValueError, match='labelled readers'):
+        validate_request(rehash(unsafe))
+    unsafe = deepcopy(data)
+    del unsafe['dataset']['cells'][0]['labelled_readers']
+    with pytest.raises(ValueError, match='cell fields'):
+        validate_request(rehash(unsafe))
+    unsafe = deepcopy(data)
+    unsafe['dataset']['outcome_policy_version'] = 'example-certified-open-window.v1'
+    with pytest.raises(ValueError, match='policy combination'):
+        validate_request(rehash(unsafe))
+
+    legacy = request()
+    legacy['dataset']['aggregation_policy_version'] = 'example-certified-joint-counts.v2'
+    legacy['dataset']['outcome_policy_version'] = 'example-certified-open-window.v1'
+    for cell in legacy['dataset']['cells']:
+        del cell['labelled_readers']
+    assert validate_request(rehash(legacy))['labelled_opportunities'] == 80
 
 
 def test_actual_miner_calibrates_full_weighted_population():
@@ -99,11 +130,11 @@ def test_counted_rules_compile_into_native_scoring_model(tmp_path):
         lab.close()
     model = build_model(result, template, version=7)
     assert model['source_rule_version'] == 7
-    assert len(model['point_rules']) == len(result['candidate_rules'])
+    assert len(model['point_rules']) == len(result['candidate_rules']) + len(model['global_mining']['retained_rule_ids'])
     assert model['pair_rules'] == []
     validate_grounded_model(model)
     rows = prepare_source_rows(model, version=7)
-    assert len(rows) == len(result['candidate_rules'])
+    assert len(rows) == len(model['point_rules'])
     assert all(row['ruleStatus'] == 'candidate' and row['ruleVersion'] == 7 for row in rows)
     _validate_native_model(model)
     import os

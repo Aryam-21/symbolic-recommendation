@@ -159,10 +159,19 @@ The result includes candidate rules, calibration parameters, lineage, and a
 native-validated versioned runtime bundle. `runtime_bundle.model` can be saved
 as `model.json` and handed to the existing source-row preparation and artifact
 publisher above. Use a previously validated template whose scoring settings
-are appropriate for the deployment: its settings are retained except for the
-content-only feature profile and the point-calibration constant. Zero surviving
-rules produce no bundle. This profile uses global content facts only; it does
-not train the history-aware or pairwise champion.
+are appropriate for the deployment. Compatible point rules based on long- or
+recent-affinity are retained with their original CTV and template digest; the
+content-only dataset cannot train or recalibrate them. Pair rules and rules
+requiring unsupported features are not carried forward. Zero surviving mined
+rules produce no bundle.
+
+The Mindplex policy pair is `joint-opportunity-counts.v2` and
+`complete-feed-session-opens.v1`. Each wire cell must include both
+`distinct_readers` (all observed readers) and `labelled_readers` (distinct
+readers with an opened or certified not-opened outcome). Unknown outcomes are
+excluded from binary calibration and cannot establish the labelled minimum.
+The backend's frozen dataset is a separate camelCase representation; an adapter
+must preserve its hash and map `labelledReaders` as well as its other fields.
 
 The scorer control service can also run the provisional global-mining and
 artifact-build endpoints. In addition to its scorer settings, configure:
@@ -204,6 +213,12 @@ have matching one-to-one bindings. Artifact insertion and successful build
 receipt commit together after a live-lease check. Reusing an owner/version for
 different package content fails. The HMAC key must be retained for as long as a
 bundle may be rebuilt; key rotation and artifact cleanup are not automated.
+
+The mining result includes `retained_rule_rows` for history rules carried from
+the template. The backend must stage and bind these rows alongside the chosen
+new rules. A build that omits a carried history rule is rejected instead of
+silently publishing a content-only model. These inherited rules retain their
+original evidence; evaluate them on Mindplex data before activation.
 
 Source certification and distinct-reader counts remain caller attestations.
 An aggregate container memory limit, capacity testing at the full proposed

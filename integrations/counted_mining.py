@@ -67,12 +67,13 @@ def validate_request(request):
         raise ValueError('invalid dataset id') from None
     if dataset['negative_labels_certified'] is not True or type(dataset['selection_limited']) is not bool:
         raise ValueError('uncertified negative labels or invalid selection flag')
-    policies = {'selection_policy_version': 'first-opportunity-per-reader-post.v1',
-                'aggregation_policy_version': 'example-certified-joint-counts.v2',
-                'outcome_policy_version': 'example-certified-open-window.v1'}
-    for name, expected_policy in policies.items():
-        if dataset[name] != expected_policy:
-            raise ValueError(f'unsupported {name}')
+    if dataset['selection_policy_version'] != 'first-opportunity-per-reader-post.v1':
+        raise ValueError('unsupported selection_policy_version')
+    policies = (dataset['aggregation_policy_version'], dataset['outcome_policy_version'])
+    legacy = ('example-certified-joint-counts.v2', 'example-certified-open-window.v1')
+    backend = ('joint-opportunity-counts.v2', 'complete-feed-session-opens.v1')
+    if policies not in (legacy, backend):
+        raise ValueError('unsupported aggregation or outcome policy combination')
     window = _object(dataset['observation_window'], ('from', 'through', 'evaluated_at'), 'observation window')
     start, end, evaluated = (_date(window[key]) for key in ('from', 'through', 'evaluated_at'))
     if not (start <= end <= evaluated and evaluated - start <= dt.timedelta(days=30)
@@ -94,8 +95,9 @@ def validate_request(request):
     seen = set()
     total = opened = negatives = unknown = 0
     for cell in cells:
-        _object(cell, ('format', 'topic_ids', 'category_ids', 'opportunities', 'opened',
-                       'not_opened', 'unknown', 'distinct_readers'), 'cell')
+        fields = ('format', 'topic_ids', 'category_ids', 'opportunities', 'opened',
+                  'not_opened', 'unknown', 'distinct_readers')
+        _object(cell, (*fields, 'labelled_readers') if policies == backend else fields, 'cell')
         fmt = cell['format']
         if not isinstance(fmt, str) or not _TOKEN.fullmatch(fmt):
             raise ValueError('invalid format')
@@ -114,8 +116,14 @@ def validate_request(request):
             _count(cell[field], 20000, field)
         if cell['opportunities'] != cell['opened'] + cell['not_opened'] + cell['unknown']:
             raise ValueError('invalid cell counts')
-        if not 10 <= cell['distinct_readers'] <= cell['opened'] + cell['not_opened']:
+        labelled_readers = (cell['labelled_readers'] if policies == backend else cell['distinct_readers'])
+        _count(labelled_readers, 20000, 'labelled_readers')
+        if not 10 <= labelled_readers <= min(cell['distinct_readers'], cell['opened'] + cell['not_opened']):
             raise InsufficientLabelledData('insufficient distinct labelled readers')
+        if cell['distinct_readers'] > cell['opportunities']:
+            raise ValueError('distinct readers exceed opportunities')
+        if policies == backend and cell['distinct_readers'] - labelled_readers > cell['unknown']:
+            raise ValueError('unknown-only readers exceed unknown opportunities')
         total += cell['opportunities']; opened += cell['opened']
         negatives += cell['not_opened']; unknown += cell['unknown']
     if total > 20000:
@@ -235,12 +243,40 @@ def build_model(result, template, *, version):
     if not result['candidate_rules']:
         raise ValueError('zero-rule result cannot create a scoring model')
     unicode_strings = model.get('metta_string_encoding') == 'unicode'
-    point_rules, sources, channels, active = [], [], [], []
+    # Carry only portable history rules. Their source and CTV remain those of
+    # the template; the content-only dataset cannot recalibrate them.
+    history_features = {'recent_affinity', 'long_affinity'}
+    compatible = history_features | {'format'}
+    template_rules = template.get('point_rules', [])
+    template_sources = template.get('compiled_point_rules', [])
+    if len(template_rules) != len(template_sources):
+        raise ValueError('invalid template point sources')
+    retained = [(rule, source) for rule, source in zip(template_rules, template_sources)
+                if rule.get('premises')
+                and any(name in history_features for name, _ in rule['premises'])
+                and all(name in compatible for name, _ in rule['premises'])
+                and sum(name in history_features for name, _ in rule['premises']) == 1]
+    point_rules = [deepcopy(rule) for rule, _ in retained]
+    for rule in point_rules:
+        rule['premises'] = [list(premise) for premise in rule['premises']]
+    sources = [source for _, source in retained]
+    retained_ids = {rule['id'] for rule in point_rules}
+    channel_ids = {rule[key] for rule in point_rules for key in ('point_variant_id', 'point_decision_id')}
+    channels = [source for source in template.get('compiled_point_channels', [])
+                if any(source.startswith(f'(: {identifier} ') for identifier in channel_ids)]
+    if len(channels) != len(channel_ids):
+        raise ValueError('template history channels are incomplete')
+    active = list(retained_ids | channel_ids)
     vocabulary = {}
+    for rule in point_rules:
+        for name, value in rule['premises']:
+            vocabulary.setdefault(name, set()).add(value)
     for number, candidate in enumerate(result['candidate_rules'], 1):
         identifier = candidate['candidate_id']
         if not re.fullmatch(r'candidate_[1-9][0-9]*', identifier):
             raise ValueError('invalid candidate id')
+        if identifier in retained_ids:
+            raise ValueError('candidate ID conflicts with retained history rule')
         premises = []
         for item in candidate['premises']:
             name, value = item['feature'], item['value']
@@ -266,7 +302,10 @@ def build_model(result, template, *, version):
         ctv = (f'(CTV (STV {rule["strength"]} {rule["confidence"]}) '
                f'(STV {rule["negative_strength"]} {rule["negative_confidence"]}))')
         sources.append(f'(: {identifier} (Implication {premise} (Engagement $case "click")) {ctv})')
-        channel, variant, decision = f'point_{identifier}', f'point_variant_{number}', f'point_decision_rule_{number}'
+        channel, variant, decision = (f'counted_point_{identifier}', f'counted_point_variant_{number}',
+                                      f'counted_point_decision_{number}')
+        if variant in channel_ids or decision in channel_ids:
+            raise ValueError('candidate channel conflicts with retained history rule')
         signal = f'(MinedPointPreference $case {json.dumps(identifier)} {json.dumps(channel)})'
         point = f'(PointSignal $case {json.dumps(identifier)} {json.dumps(channel)})'
         variant_source = f'(: {variant} (Implication {premise} {signal}) {ctv})'
@@ -290,7 +329,9 @@ def build_model(result, template, *, version):
     model['global_mining'] = {key: deepcopy(value) for key, value in result['provenance'].items()
                               if key != 'mining_run_id'}
     model['global_mining']['calibration_parameters'] = deepcopy(result['calibration_parameters'])
-    model['config']['feature_profile'] = 'mindplex_content'
+    model['global_mining']['retained_rule_ids'] = sorted(retained_ids)
+    model['global_mining']['template_model_sha256'] = template['model_sha256']
+    model['config']['feature_profile'] = 'mindplex_history' if retained_ids else 'mindplex_content'
     model['config']['ctv_evidence_k'] = result['calibration_parameters']['evidence_k']
     model.pop('model_sha256', None)
     model['model_sha256'] = hashlib.sha256(json.dumps(model, sort_keys=True, separators=(',', ':'),
