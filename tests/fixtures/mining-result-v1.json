@@ -1,0 +1,224 @@
+{
+  "contract_version": "mindplex-mining.v1",
+  "mining_run_id": "mine-test",
+  "mining_profile_version": "example-counted-point.v1",
+  "dataset_id": "11111111-1111-4111-8111-111111111111",
+  "dataset_sha256": "sha256:bb5e9c195fbd5b041a52f12f4296b9e243a8ba4c6f0c7a6e2ca4e11c7d529d65",
+  "state": "succeeded",
+  "result": {
+    "population": {
+      "labelled_opportunities": 80,
+      "opened": 36,
+      "not_opened": 44,
+      "unknown_excluded": 30
+    },
+    "candidate_rules": [
+      {
+        "candidate_id": "candidate_4",
+        "premises": [
+          {
+            "feature": "category",
+            "value": "8"
+          },
+          {
+            "feature": "format",
+            "value": "video"
+          }
+        ],
+        "target": "opened",
+        "evidence": {
+          "antecedent_count": 40,
+          "opened_count": 12
+        },
+        "calibration": {
+          "matched": {
+            "strength": 0.3,
+            "confidence": 0.047619047619047616
+          },
+          "unmatched": {
+            "strength": 0.6,
+            "confidence": 0.047619047619047616
+          }
+        }
+      },
+      {
+        "candidate_id": "candidate_2",
+        "premises": [
+          {
+            "feature": "category",
+            "value": "7"
+          },
+          {
+            "feature": "format",
+            "value": "article"
+          }
+        ],
+        "target": "opened",
+        "evidence": {
+          "antecedent_count": 40,
+          "opened_count": 24
+        },
+        "calibration": {
+          "matched": {
+            "strength": 0.6,
+            "confidence": 0.047619047619047616
+          },
+          "unmatched": {
+            "strength": 0.3,
+            "confidence": 0.047619047619047616
+          }
+        }
+      },
+      {
+        "candidate_id": "candidate_3",
+        "premises": [
+          {
+            "feature": "format",
+            "value": "video"
+          }
+        ],
+        "target": "opened",
+        "evidence": {
+          "antecedent_count": 40,
+          "opened_count": 12
+        },
+        "calibration": {
+          "matched": {
+            "strength": 0.3,
+            "confidence": 0.047619047619047616
+          },
+          "unmatched": {
+            "strength": 0.6,
+            "confidence": 0.047619047619047616
+          }
+        }
+      },
+      {
+        "candidate_id": "candidate_6",
+        "premises": [
+          {
+            "feature": "category",
+            "value": "8"
+          }
+        ],
+        "target": "opened",
+        "evidence": {
+          "antecedent_count": 40,
+          "opened_count": 12
+        },
+        "calibration": {
+          "matched": {
+            "strength": 0.3,
+            "confidence": 0.047619047619047616
+          },
+          "unmatched": {
+            "strength": 0.6,
+            "confidence": 0.047619047619047616
+          }
+        }
+      },
+      {
+        "candidate_id": "candidate_1",
+        "premises": [
+          {
+            "feature": "format",
+            "value": "article"
+          }
+        ],
+        "target": "opened",
+        "evidence": {
+          "antecedent_count": 40,
+          "opened_count": 24
+        },
+        "calibration": {
+          "matched": {
+            "strength": 0.6,
+            "confidence": 0.047619047619047616
+          },
+          "unmatched": {
+            "strength": 0.3,
+            "confidence": 0.047619047619047616
+          }
+        }
+      },
+      {
+        "candidate_id": "candidate_5",
+        "premises": [
+          {
+            "feature": "category",
+            "value": "7"
+          }
+        ],
+        "target": "opened",
+        "evidence": {
+          "antecedent_count": 40,
+          "opened_count": 24
+        },
+        "calibration": {
+          "matched": {
+            "strength": 0.6,
+            "confidence": 0.047619047619047616
+          },
+          "unmatched": {
+            "strength": 0.3,
+            "confidence": 0.047619047619047616
+          }
+        }
+      }
+    ],
+    "calibration_parameters": {
+      "evidence_k": 800.0,
+      "base_rate": 0.45
+    },
+    "provenance": {
+      "mining_run_id": "mine-test",
+      "mining_profile_version": "example-counted-point.v1",
+      "dataset_id": "11111111-1111-4111-8111-111111111111",
+      "dataset_sha256": "sha256:bb5e9c195fbd5b041a52f12f4296b9e243a8ba4c6f0c7a6e2ca4e11c7d529d65",
+      "selection_policy_version": "first-opportunity-per-reader-post.v1",
+      "aggregation_policy_version": "joint-opportunity-counts.v2",
+      "outcome_policy_version": "complete-feed-session-opens.v1",
+      "selection_limited": false
+    },
+    "retained_rule_rows": [
+      {
+        "linkType": "Implication",
+        "subject": "mined_1",
+        "predicate": null,
+        "object": "(: mined_1 (Implication (Long_Affinity $case \"high\") (Engagement $case \"click\")) (CTV (STV 0.8928571428571429 0.06542056074766354) (STV 0.0 0.08256880733944955)))",
+        "stvStrength": 0.8928571428571429,
+        "stvConfidence": 0.06542056074766354,
+        "source": "recommendation-template@v1",
+        "ruleStatus": "candidate",
+        "ruleVersion": 1
+      },
+      {
+        "linkType": "Implication",
+        "subject": "mined_2",
+        "predicate": null,
+        "object": "(: mined_2 (Implication (Recent_Affinity $case \"high\") (Engagement $case \"click\")) (CTV (STV 0.8928571428571429 0.06542056074766354) (STV 0.0 0.08256880733944955)))",
+        "stvStrength": 0.8928571428571429,
+        "stvConfidence": 0.06542056074766354,
+        "source": "recommendation-template@v1",
+        "ruleStatus": "candidate",
+        "ruleVersion": 1
+      }
+    ],
+    "runtime_bundle": {
+      "schema_version": "recommendation-counted-bundle.v1",
+      "dataset_id": "11111111-1111-4111-8111-111111111111",
+      "dataset_sha256": "sha256:bb5e9c195fbd5b041a52f12f4296b9e243a8ba4c6f0c7a6e2ca4e11c7d529d65",
+      "mining_profile_version": "example-counted-point.v1",
+      "calibration_parameters": {
+        "evidence_k": 800.0,
+        "base_rate": 0.45
+      },
+      "model_json": "{\"active_pair_rule_ids\":[],\"active_point_rule_ids\":[\"candidate_1\",\"candidate_2\",\"candidate_3\",\"candidate_4\",\"candidate_5\",\"candidate_6\",\"counted_point_decision_1\",\"counted_point_decision_2\",\"counted_point_decision_3\",\"counted_point_decision_4\",\"counted_point_decision_5\",\"counted_point_decision_6\",\"counted_point_variant_1\",\"counted_point_variant_2\",\"counted_point_variant_3\",\"counted_point_variant_4\",\"counted_point_variant_5\",\"counted_point_variant_6\",\"mined_1\",\"mined_2\",\"point_decision_rule_1\",\"point_decision_rule_2\",\"point_variant_1\",\"point_variant_2\"],\"click_base_rate\":0.45,\"compiled_pair_rules\":[],\"compiled_point_channels\":[\"(: point_variant_1 (Implication (Long_Affinity $case \\\"high\\\") (MinedPointPreference $case \\\"mined_1\\\" \\\"point_mined_1\\\")) (CTV (STV 0.8928571428571429 0.06542056074766354) (STV 0.0 0.08256880733944955)))\",\"(: point_decision_rule_1 (Implication (MinedPointPreference $case \\\"mined_1\\\" \\\"point_mined_1\\\") (PointSignal $case \\\"mined_1\\\" \\\"point_mined_1\\\")) (CTV (STV 1.0 1.0) (STV 0.0 1.0)))\",\"(: point_variant_2 (Implication (Recent_Affinity $case \\\"high\\\") (MinedPointPreference $case \\\"mined_2\\\" \\\"point_mined_2\\\")) (CTV (STV 0.8928571428571429 0.06542056074766354) (STV 0.0 0.08256880733944955)))\",\"(: point_decision_rule_2 (Implication (MinedPointPreference $case \\\"mined_2\\\" \\\"point_mined_2\\\") (PointSignal $case \\\"mined_2\\\" \\\"point_mined_2\\\")) (CTV (STV 1.0 1.0) (STV 0.0 1.0)))\",\"(: counted_point_variant_1 (Implication (And (Subcategory $case \\\"category:8\\\") (Format $case \\\"video\\\")) (MinedPointPreference $case \\\"candidate_4\\\" \\\"counted_point_candidate_4\\\")) (CTV (STV 0.3 0.047619047619047616) (STV 0.6 0.047619047619047616)))\",\"(: counted_point_decision_1 (Implication (MinedPointPreference $case \\\"candidate_4\\\" \\\"counted_point_candidate_4\\\") (PointSignal $case \\\"candidate_4\\\" \\\"counted_point_candidate_4\\\")) (CTV (STV 1.0 1.0) (STV 0.0 1.0)))\",\"(: counted_point_variant_2 (Implication (And (Subcategory $case \\\"category:7\\\") (Format $case \\\"article\\\")) (MinedPointPreference $case \\\"candidate_2\\\" \\\"counted_point_candidate_2\\\")) (CTV (STV 0.6 0.047619047619047616) (STV 0.3 0.047619047619047616)))\",\"(: counted_point_decision_2 (Implication (MinedPointPreference $case \\\"candidate_2\\\" \\\"counted_point_candidate_2\\\") (PointSignal $case \\\"candidate_2\\\" \\\"counted_point_candidate_2\\\")) (CTV (STV 1.0 1.0) (STV 0.0 1.0)))\",\"(: counted_point_variant_3 (Implication (Format $case \\\"video\\\") (MinedPointPreference $case \\\"candidate_3\\\" \\\"counted_point_candidate_3\\\")) (CTV (STV 0.3 0.047619047619047616) (STV 0.6 0.047619047619047616)))\",\"(: counted_point_decision_3 (Implication (MinedPointPreference $case \\\"candidate_3\\\" \\\"counted_point_candidate_3\\\") (PointSignal $case \\\"candidate_3\\\" \\\"counted_point_candidate_3\\\")) (CTV (STV 1.0 1.0) (STV 0.0 1.0)))\",\"(: counted_point_variant_4 (Implication (Subcategory $case \\\"category:8\\\") (MinedPointPreference $case \\\"candidate_6\\\" \\\"counted_point_candidate_6\\\")) (CTV (STV 0.3 0.047619047619047616) (STV 0.6 0.047619047619047616)))\",\"(: counted_point_decision_4 (Implication (MinedPointPreference $case \\\"candidate_6\\\" \\\"counted_point_candidate_6\\\") (PointSignal $case \\\"candidate_6\\\" \\\"counted_point_candidate_6\\\")) (CTV (STV 1.0 1.0) (STV 0.0 1.0)))\",\"(: counted_point_variant_5 (Implication (Format $case \\\"article\\\") (MinedPointPreference $case \\\"candidate_1\\\" \\\"counted_point_candidate_1\\\")) (CTV (STV 0.6 0.047619047619047616) (STV 0.3 0.047619047619047616)))\",\"(: counted_point_decision_5 (Implication (MinedPointPreference $case \\\"candidate_1\\\" \\\"counted_point_candidate_1\\\") (PointSignal $case \\\"candidate_1\\\" \\\"counted_point_candidate_1\\\")) (CTV (STV 1.0 1.0) (STV 0.0 1.0)))\",\"(: counted_point_variant_6 (Implication (Subcategory $case \\\"category:7\\\") (MinedPointPreference $case \\\"candidate_5\\\" \\\"counted_point_candidate_5\\\")) (CTV (STV 0.6 0.047619047619047616) (STV 0.3 0.047619047619047616)))\",\"(: counted_point_decision_6 (Implication (MinedPointPreference $case \\\"candidate_5\\\" \\\"counted_point_candidate_5\\\") (PointSignal $case \\\"candidate_5\\\" \\\"counted_point_candidate_5\\\")) (CTV (STV 1.0 1.0) (STV 0.0 1.0)))\"],\"compiled_point_rules\":[\"(: mined_1 (Implication (Long_Affinity $case \\\"high\\\") (Engagement $case \\\"click\\\")) (CTV (STV 0.8928571428571429 0.06542056074766354) (STV 0.0 0.08256880733944955)))\",\"(: mined_2 (Implication (Recent_Affinity $case \\\"high\\\") (Engagement $case \\\"click\\\")) (CTV (STV 0.8928571428571429 0.06542056074766354) (STV 0.0 0.08256880733944955)))\",\"(: candidate_4 (Implication (And (Subcategory $case \\\"category:8\\\") (Format $case \\\"video\\\")) (Engagement $case \\\"click\\\")) (CTV (STV 0.3 0.047619047619047616) (STV 0.6 0.047619047619047616)))\",\"(: candidate_2 (Implication (And (Subcategory $case \\\"category:7\\\") (Format $case \\\"article\\\")) (Engagement $case \\\"click\\\")) (CTV (STV 0.6 0.047619047619047616) (STV 0.3 0.047619047619047616)))\",\"(: candidate_3 (Implication (Format $case \\\"video\\\") (Engagement $case \\\"click\\\")) (CTV (STV 0.3 0.047619047619047616) (STV 0.6 0.047619047619047616)))\",\"(: candidate_6 (Implication (Subcategory $case \\\"category:8\\\") (Engagement $case \\\"click\\\")) (CTV (STV 0.3 0.047619047619047616) (STV 0.6 0.047619047619047616)))\",\"(: candidate_1 (Implication (Format $case \\\"article\\\") (Engagement $case \\\"click\\\")) (CTV (STV 0.6 0.047619047619047616) (STV 0.3 0.047619047619047616)))\",\"(: candidate_5 (Implication (Subcategory $case \\\"category:7\\\") (Engagement $case \\\"click\\\")) (CTV (STV 0.6 0.047619047619047616) (STV 0.3 0.047619047619047616)))\"],\"config\":{\"aggregation\":\"weighted\",\"benchmark_reasoner_timeout_seconds\":600.0,\"chain_steps\":10,\"conjunctions\":2,\"ctv_evidence_k\":800.0,\"feature_profile\":\"mindplex_history\",\"feed_window\":40,\"max_candidates\":0,\"max_feature_values\":24,\"max_pair_comparisons\":32768,\"max_proof_cache_entries\":250000,\"max_rules\":30,\"max_total_pair_comparisons\":1000000,\"min_support\":16,\"mine_interval\":8,\"miner_strategy\":\"petta_conditional_seed_only\",\"mining_retention_max_cases\":250000,\"mining_retention_max_units\":25000,\"negative_ratio\":4,\"pair_aggregation\":\"proof_margin\",\"pair_chain_steps\":12,\"pair_conjunctions\":3,\"pair_ctv_evidence_k\":20.0,\"pair_ctv_mode\":\"impression_macro\",\"pair_dependency_mode\":\"clustered\",\"pair_family_fusion\":\"balanced_rank\",\"pair_feature_profile\":\"llm_conditional_quantile_causal_popularity\",\"pair_margin_power\":1.0,\"pair_margin_transform\":\"log_odds\",\"pair_max_rules\":40,\"pair_min_effect\":0.03,\"pair_min_support\":12,\"pair_negative_ratio\":8,\"pair_numeric_bins\":4,\"pair_rule_selection_k\":20.0,\"pairwise_fusion\":\"rank\",\"pairwise_opponents\":0,\"pairwise_weight\":1.0,\"query_batch_size\":512,\"random_seed\":7,\"ranking_mode\":\"pairwise\",\"relational_evidence_mode\":\"disabled\",\"rerank_candidate_limit\":40,\"rule_rank\":\"quality\",\"serving_reasoner_timeout_seconds\":30.0,\"top_k\":5},\"declared_context_features\":[],\"feature_vocabulary\":{\"format\":[\"article\",\"video\"],\"long_affinity\":[\"high\"],\"recent_affinity\":[\"high\"],\"subcategory\":[\"category:7\",\"category:8\"]},\"global_mining\":{\"aggregation_policy_version\":\"joint-opportunity-counts.v2\",\"calibration_parameters\":{\"base_rate\":0.45,\"evidence_k\":800.0},\"dataset_id\":\"11111111-1111-4111-8111-111111111111\",\"dataset_sha256\":\"sha256:bb5e9c195fbd5b041a52f12f4296b9e243a8ba4c6f0c7a6e2ca4e11c7d529d65\",\"mining_profile_version\":\"example-counted-point.v1\",\"outcome_policy_version\":\"complete-feed-session-opens.v1\",\"retained_rule_ids\":[\"mined_1\",\"mined_2\"],\"selection_limited\":false,\"selection_policy_version\":\"first-opportunity-per-reader-post.v1\",\"template_model_sha256\":\"5a7f89c808370f579ffecbad4405b0351a389d473136cbe80589ebf5132d9bdb\"},\"metta_string_encoding\":\"unicode\",\"model_sha256\":\"4b852885180c497b1a64ecaf5f1b0f6433d64c55ec39e788b5b12290c4d3341f\",\"numeric_pair_encoders\":{},\"pair_categorical_labels\":{},\"pair_feature_vocabulary\":{},\"pair_rules\":[],\"point_rules\":[{\"antecedent_support\":56,\"confidence\":0.06542056074766354,\"discovery_ctv\":{\"complete\":true,\"negative\":{\"confidence\":0.07834101382488479,\"strength\":0.0},\"positive\":{\"confidence\":0.06323185011709602,\"strength\":0.9259259259259259}},\"id\":\"mined_1\",\"joint_support\":50,\"lift\":2.285714285714286,\"mined_support\":50,\"negative_confidence\":0.08256880733944955,\"negative_strength\":0.0,\"point_decision_id\":\"point_decision_rule_1\",\"point_proof_channel_id\":\"point_mined_1\",\"point_proof_factorization\":{\"case_variable\":\"$case\",\"decision_id\":\"point_decision_rule_1\",\"decision_source_sha256\":\"b0f2a3ce3303a0da587ab8a25488376fa5fdd017096eb0ac9b5b9f661141b5f0\",\"premise_tv\":[1.0,1.0],\"premises\":[[\"long_affinity\",\"high\"]],\"proof_channel_id\":\"point_mined_1\",\"rule_id\":\"mined_1\",\"rule_source_sha256\":\"f8653a84a259d50ae40bfd27a5f6a84bc2e6b724aa90f5213cea32ab4fb73e00\",\"schema\":\"isolated_extensional_point_channel_v1\",\"single_channel_producer\":true,\"variant_id\":\"point_variant_1\"},\"point_variant_id\":\"point_variant_1\",\"premises\":[[\"long_affinity\",\"high\"]],\"quality\":0.1328397393783256,\"source\":\"recommendation/miner/fpMiner.metta\",\"specificity\":1,\"strength\":0.8928571428571429,\"support\":50,\"target\":\"click\"},{\"antecedent_support\":56,\"confidence\":0.06542056074766354,\"discovery_ctv\":{\"complete\":true,\"negative\":{\"confidence\":0.07834101382488479,\"strength\":0.0},\"positive\":{\"confidence\":0.06323185011709602,\"strength\":0.9259259259259259}},\"id\":\"mined_2\",\"joint_support\":50,\"lift\":2.285714285714286,\"mined_support\":50,\"negative_confidence\":0.08256880733944955,\"negative_strength\":0.0,\"point_decision_id\":\"point_decision_rule_2\",\"point_proof_channel_id\":\"point_mined_2\",\"point_proof_factorization\":{\"case_variable\":\"$case\",\"decision_id\":\"point_decision_rule_2\",\"decision_source_sha256\":\"5663e7371db1af30381553bbe984c6d22fbb518534cff0ac416ca1673706cc2d\",\"premise_tv\":[1.0,1.0],\"premises\":[[\"recent_affinity\",\"high\"]],\"proof_channel_id\":\"point_mined_2\",\"rule_id\":\"mined_2\",\"rule_source_sha256\":\"8f979461c455128697acf674504f8a17658ff655cf202902f6720d79f748992e\",\"schema\":\"isolated_extensional_point_channel_v1\",\"single_channel_producer\":true,\"variant_id\":\"point_variant_2\"},\"point_variant_id\":\"point_variant_2\",\"premises\":[[\"recent_affinity\",\"high\"]],\"quality\":0.1328397393783256,\"source\":\"recommendation/miner/fpMiner.metta\",\"specificity\":1,\"strength\":0.8928571428571429,\"support\":50,\"target\":\"click\"},{\"antecedent_support\":40,\"confidence\":0.047619047619047616,\"id\":\"candidate_4\",\"joint_support\":12,\"negative_confidence\":0.047619047619047616,\"negative_strength\":0.6,\"point_decision_id\":\"counted_point_decision_1\",\"point_proof_channel_id\":\"counted_point_candidate_4\",\"point_proof_factorization\":{\"case_variable\":\"$case\",\"decision_id\":\"counted_point_decision_1\",\"decision_source_sha256\":\"56221279eff1c8d42d29fece7ff2b74c7263176892c3fae3474e82b7173eccb0\",\"premise_tv\":[1.0,1.0],\"premises\":[[\"subcategory\",\"category:8\"],[\"format\",\"video\"]],\"proof_channel_id\":\"counted_point_candidate_4\",\"rule_id\":\"candidate_4\",\"rule_source_sha256\":\"801b8b3133e918cd52471843642934d62bba17d00634e47ec2ceca258e366802\",\"schema\":\"isolated_extensional_point_channel_v1\",\"single_channel_producer\":true,\"variant_id\":\"counted_point_variant_1\"},\"point_variant_id\":\"counted_point_variant_1\",\"premises\":[[\"subcategory\",\"category:8\"],[\"format\",\"video\"]],\"source\":\"recommendation/miner/fpMiner.metta\",\"specificity\":2,\"strength\":0.3,\"support\":12,\"target\":\"click\"},{\"antecedent_support\":40,\"confidence\":0.047619047619047616,\"id\":\"candidate_2\",\"joint_support\":24,\"negative_confidence\":0.047619047619047616,\"negative_strength\":0.3,\"point_decision_id\":\"counted_point_decision_2\",\"point_proof_channel_id\":\"counted_point_candidate_2\",\"point_proof_factorization\":{\"case_variable\":\"$case\",\"decision_id\":\"counted_point_decision_2\",\"decision_source_sha256\":\"97b02098144e1f438d9571626c8c7c4e41140d82d98846334967722e6cad68a5\",\"premise_tv\":[1.0,1.0],\"premises\":[[\"subcategory\",\"category:7\"],[\"format\",\"article\"]],\"proof_channel_id\":\"counted_point_candidate_2\",\"rule_id\":\"candidate_2\",\"rule_source_sha256\":\"5ac73f9c245c9bcd80feb4e6a86c9f9ce02142e13315be706e998758ef051e3c\",\"schema\":\"isolated_extensional_point_channel_v1\",\"single_channel_producer\":true,\"variant_id\":\"counted_point_variant_2\"},\"point_variant_id\":\"counted_point_variant_2\",\"premises\":[[\"subcategory\",\"category:7\"],[\"format\",\"article\"]],\"source\":\"recommendation/miner/fpMiner.metta\",\"specificity\":2,\"strength\":0.6,\"support\":24,\"target\":\"click\"},{\"antecedent_support\":40,\"confidence\":0.047619047619047616,\"id\":\"candidate_3\",\"joint_support\":12,\"negative_confidence\":0.047619047619047616,\"negative_strength\":0.6,\"point_decision_id\":\"counted_point_decision_3\",\"point_proof_channel_id\":\"counted_point_candidate_3\",\"point_proof_factorization\":{\"case_variable\":\"$case\",\"decision_id\":\"counted_point_decision_3\",\"decision_source_sha256\":\"b11e0610c008ae36690e5d45553ab7443de0a3cb8443ec82ad83591ac541b9f6\",\"premise_tv\":[1.0,1.0],\"premises\":[[\"format\",\"video\"]],\"proof_channel_id\":\"counted_point_candidate_3\",\"rule_id\":\"candidate_3\",\"rule_source_sha256\":\"c110bad184cd29e27eb3ee43149593b2eba0814d535cf9f2d6836e49b5ca51e2\",\"schema\":\"isolated_extensional_point_channel_v1\",\"single_channel_producer\":true,\"variant_id\":\"counted_point_variant_3\"},\"point_variant_id\":\"counted_point_variant_3\",\"premises\":[[\"format\",\"video\"]],\"source\":\"recommendation/miner/fpMiner.metta\",\"specificity\":1,\"strength\":0.3,\"support\":12,\"target\":\"click\"},{\"antecedent_support\":40,\"confidence\":0.047619047619047616,\"id\":\"candidate_6\",\"joint_support\":12,\"negative_confidence\":0.047619047619047616,\"negative_strength\":0.6,\"point_decision_id\":\"counted_point_decision_4\",\"point_proof_channel_id\":\"counted_point_candidate_6\",\"point_proof_factorization\":{\"case_variable\":\"$case\",\"decision_id\":\"counted_point_decision_4\",\"decision_source_sha256\":\"4aaee842a197e3789f060e31654dccd475f75118f5b6d5849693f30c2d656246\",\"premise_tv\":[1.0,1.0],\"premises\":[[\"subcategory\",\"category:8\"]],\"proof_channel_id\":\"counted_point_candidate_6\",\"rule_id\":\"candidate_6\",\"rule_source_sha256\":\"1945aae4c2d096c14cb2d4453325c40c39a3b72c3f0e2e9e25468eeed4ae3eb4\",\"schema\":\"isolated_extensional_point_channel_v1\",\"single_channel_producer\":true,\"variant_id\":\"counted_point_variant_4\"},\"point_variant_id\":\"counted_point_variant_4\",\"premises\":[[\"subcategory\",\"category:8\"]],\"source\":\"recommendation/miner/fpMiner.metta\",\"specificity\":1,\"strength\":0.3,\"support\":12,\"target\":\"click\"},{\"antecedent_support\":40,\"confidence\":0.047619047619047616,\"id\":\"candidate_1\",\"joint_support\":24,\"negative_confidence\":0.047619047619047616,\"negative_strength\":0.3,\"point_decision_id\":\"counted_point_decision_5\",\"point_proof_channel_id\":\"counted_point_candidate_1\",\"point_proof_factorization\":{\"case_variable\":\"$case\",\"decision_id\":\"counted_point_decision_5\",\"decision_source_sha256\":\"06dfbb2a09f700ca2f188faa69fa282bbe7c0e8b4dd83080204c0cf95192f14b\",\"premise_tv\":[1.0,1.0],\"premises\":[[\"format\",\"article\"]],\"proof_channel_id\":\"counted_point_candidate_1\",\"rule_id\":\"candidate_1\",\"rule_source_sha256\":\"2d703a8aa55a695f1f9568704fc010fc5a6a5a7e0c6b22af3eb606a7223746d3\",\"schema\":\"isolated_extensional_point_channel_v1\",\"single_channel_producer\":true,\"variant_id\":\"counted_point_variant_5\"},\"point_variant_id\":\"counted_point_variant_5\",\"premises\":[[\"format\",\"article\"]],\"source\":\"recommendation/miner/fpMiner.metta\",\"specificity\":1,\"strength\":0.6,\"support\":24,\"target\":\"click\"},{\"antecedent_support\":40,\"confidence\":0.047619047619047616,\"id\":\"candidate_5\",\"joint_support\":24,\"negative_confidence\":0.047619047619047616,\"negative_strength\":0.3,\"point_decision_id\":\"counted_point_decision_6\",\"point_proof_channel_id\":\"counted_point_candidate_5\",\"point_proof_factorization\":{\"case_variable\":\"$case\",\"decision_id\":\"counted_point_decision_6\",\"decision_source_sha256\":\"87396701e30e38dd1fa4750d794fd1ddb51abef0b7142ddca55d1575eb794357\",\"premise_tv\":[1.0,1.0],\"premises\":[[\"subcategory\",\"category:7\"]],\"proof_channel_id\":\"counted_point_candidate_5\",\"rule_id\":\"candidate_5\",\"rule_source_sha256\":\"52a927b4b4b0f860a199d3db3e0f32d021be1948afaf482c614dc1eea853c81c\",\"schema\":\"isolated_extensional_point_channel_v1\",\"single_channel_producer\":true,\"variant_id\":\"counted_point_variant_6\"},\"point_variant_id\":\"counted_point_variant_6\",\"premises\":[[\"subcategory\",\"category:7\"]],\"source\":\"recommendation/miner/fpMiner.metta\",\"specificity\":1,\"strength\":0.6,\"support\":24,\"target\":\"click\"}],\"recommendation_schema_id\":null,\"schema\":\"mindplex-symbolic-serving-model-v2\",\"source_rule_version\":1,\"symbolic_only\":false,\"target_mapping\":null,\"tie_break_stats\":{}}",
+      "mining_run_id": "mine-test",
+      "owner_id": "example-owner",
+      "signature": "hmac-sha256:9dc84394664e37c7d5bf829f2cf93723cd42abf21e6b21e88142d41c20419a6a"
+    }
+  },
+  "error": null,
+  "deadline_at": "2026-12-04T10:05:00.000Z"
+}

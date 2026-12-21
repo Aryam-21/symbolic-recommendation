@@ -166,10 +166,14 @@ requiring unsupported features are not carried forward. Zero surviving mined
 rules produce no bundle.
 
 The Mindplex policy pair is `joint-opportunity-counts.v2` and
-`complete-feed-session-opens.v1`. Each wire cell must include both
+`complete-feed-session-opens.v1`. The `mindplex-counted-opportunities.v2`
+wire cell includes both
 `distinct_readers` (all observed readers) and `labelled_readers` (distinct
 readers with an opened or certified not-opened outcome). Unknown outcomes are
 excluded from binary calibration and cannot establish the labelled minimum.
+In the legacy v1 schema, `distinct_readers` means labelled readers only.
+Cross-language example fixtures are in `tests/fixtures/mining-counted-v2.json`
+and `tests/fixtures/mining-result-v1.json`; the latter uses an example-only key.
 The backend's frozen dataset is a separate camelCase representation; an adapter
 must preserve its hash and map `labelledReaders` as well as its other fields.
 

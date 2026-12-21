@@ -1,6 +1,7 @@
 """Real fpMiner discovery and PeTTa weighted calibration on counted cells."""
 from copy import deepcopy
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from recommendation.integrations.counted_mining import mine_counted, validate_re
 
 def request():
     dataset = {
-        'schema_version': 'mindplex-counted-opportunities.v1',
+        'schema_version': 'mindplex-counted-opportunities.v2',
         'dataset_id': '11111111-1111-4111-8111-111111111111',
         'observation_window': {'from': '2026-11-01T00:00:00.000Z',
                                'through': '2026-11-28T00:00:00.000Z',
@@ -80,11 +81,39 @@ def test_backend_policy_requires_distinct_labelled_readers():
         validate_request(rehash(unsafe))
 
     legacy = request()
+    legacy['dataset']['schema_version'] = 'mindplex-counted-opportunities.v1'
     legacy['dataset']['aggregation_policy_version'] = 'example-certified-joint-counts.v2'
     legacy['dataset']['outcome_policy_version'] = 'example-certified-open-window.v1'
     for cell in legacy['dataset']['cells']:
         del cell['labelled_readers']
     assert validate_request(rehash(legacy))['labelled_opportunities'] == 80
+    legacy['dataset']['aggregation_policy_version'] = 'joint-opportunity-counts.v2'
+    legacy['dataset']['outcome_policy_version'] = 'complete-feed-session-opens.v1'
+    assert validate_request(rehash(legacy))['labelled_opportunities'] == 80
+
+
+def test_shared_v2_dataset_hash_and_legacy_meaning():
+    example = json.loads((Path(__file__).resolve().parents[1] / 'fixtures/mining-counted-v2.json').read_text())
+    data = request()
+    data['dataset'] = example['dataset']
+    data['dataset_sha256'] = example['dataset_sha256']
+    assert validate_request(data) == {'labelled_opportunities': 80, 'opened': 36,
+                                      'not_opened': 44, 'unknown_excluded': 30}
+    bad = deepcopy(data)
+    bad['dataset']['schema_version'] = 'mindplex-counted-opportunities.v1'
+    with pytest.raises(ValueError):
+        validate_request(rehash(bad))
+
+
+def test_shared_response_fixture_matches_signed_native_bundle():
+    from recommendation.integrations.publication_service import verify_bundle
+    fixture = json.loads((Path(__file__).resolve().parents[1] / 'fixtures/mining-result-v1.json').read_text())
+    example = json.loads((Path(__file__).resolve().parents[1] / 'fixtures/mining-counted-v2.json').read_text())
+    result = fixture['result']
+    assert fixture['dataset_sha256'] == result['provenance']['dataset_sha256'] == example['dataset_sha256']
+    assert result['calibration_parameters'] == {'evidence_k': 800, 'base_rate': 0.45}
+    assert result['retained_rule_rows']
+    verify_bundle(result['runtime_bundle'], b'example-only-signing-key-32-bytes', 'example-owner')
 
 
 def test_actual_miner_calibrates_full_weighted_population():

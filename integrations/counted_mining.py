@@ -14,7 +14,7 @@ import uuid
 import rfc8785
 
 _PROFILE = 'example-counted-point.v1'
-_SCHEMA = 'mindplex-counted-opportunities.v1'
+_SCHEMAS = ('mindplex-counted-opportunities.v1', 'mindplex-counted-opportunities.v2')
 _FEATURES = ('format', 'topic', 'subcategory')
 _TOKEN = re.compile(r'[A-Za-z0-9._:-]{1,200}\Z')
 
@@ -57,7 +57,7 @@ def validate_request(request):
     dataset = _object(request['dataset'], ('schema_version', 'dataset_id', 'observation_window',
         'selection_policy_version', 'aggregation_policy_version', 'outcome_policy_version',
         'negative_labels_certified', 'selection_limited', 'cells'), 'dataset')
-    if dataset['schema_version'] != _SCHEMA:
+    if dataset['schema_version'] not in _SCHEMAS:
         raise ValueError('unsupported dataset schema')
     identifier = dataset['dataset_id']
     try:
@@ -74,6 +74,9 @@ def validate_request(request):
     backend = ('joint-opportunity-counts.v2', 'complete-feed-session-opens.v1')
     if policies not in (legacy, backend):
         raise ValueError('unsupported aggregation or outcome policy combination')
+    separate_readers = dataset['schema_version'] == _SCHEMAS[1]
+    if separate_readers and policies != backend:
+        raise ValueError('unsupported schema and policy combination')
     window = _object(dataset['observation_window'], ('from', 'through', 'evaluated_at'), 'observation window')
     start, end, evaluated = (_date(window[key]) for key in ('from', 'through', 'evaluated_at'))
     if not (start <= end <= evaluated and evaluated - start <= dt.timedelta(days=30)
@@ -97,7 +100,7 @@ def validate_request(request):
     for cell in cells:
         fields = ('format', 'topic_ids', 'category_ids', 'opportunities', 'opened',
                   'not_opened', 'unknown', 'distinct_readers')
-        _object(cell, (*fields, 'labelled_readers') if policies == backend else fields, 'cell')
+        _object(cell, (*fields, 'labelled_readers') if separate_readers else fields, 'cell')
         fmt = cell['format']
         if not isinstance(fmt, str) or not _TOKEN.fullmatch(fmt):
             raise ValueError('invalid format')
@@ -116,13 +119,13 @@ def validate_request(request):
             _count(cell[field], 20000, field)
         if cell['opportunities'] != cell['opened'] + cell['not_opened'] + cell['unknown']:
             raise ValueError('invalid cell counts')
-        labelled_readers = (cell['labelled_readers'] if policies == backend else cell['distinct_readers'])
+        labelled_readers = (cell['labelled_readers'] if separate_readers else cell['distinct_readers'])
         _count(labelled_readers, 20000, 'labelled_readers')
         if not 10 <= labelled_readers <= min(cell['distinct_readers'], cell['opened'] + cell['not_opened']):
             raise InsufficientLabelledData('insufficient distinct labelled readers')
         if cell['distinct_readers'] > cell['opportunities']:
             raise ValueError('distinct readers exceed opportunities')
-        if policies == backend and cell['distinct_readers'] - labelled_readers > cell['unknown']:
+        if separate_readers and cell['distinct_readers'] - labelled_readers > cell['unknown']:
             raise ValueError('unknown-only readers exceed unknown opportunities')
         total += cell['opportunities']; opened += cell['opened']
         negatives += cell['not_opened']; unknown += cell['unknown']
