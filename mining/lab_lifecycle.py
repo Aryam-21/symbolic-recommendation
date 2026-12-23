@@ -1870,6 +1870,9 @@ def make_model_lifecycle_mixin(
                 self.engine=staged.engine; staged.engine=None
                 for field in BACKGROUND_MODEL_FIELDS:
                     setattr(self,field,getattr(staged,field))
+                    # Absent until a mine has found pair cases.
+                    if hasattr(staged,"_pair_calibration_cache"):
+                        self._pair_calibration_cache=staged._pair_calibration_cache
                 self.version=expected_version
                 self._last_mined_event_sequence=snapshot.event_sequence
                 self.pending_events=max(
@@ -1975,6 +1978,25 @@ def make_model_lifecycle_mixin(
                 raise ValueError(
                     "serving-only scorers cannot mine; publish a new frozen model"
                 )
+                        # Construction and staged builds have no live scorer to protect.
+            if self._background_mining is None:
+                return self._mine_in_place()
+            # A live Lab builds on a staged copy and adopts it only on success,
+            # so a failure at any point leaves the serving state untouched.
+            with self.lock:
+                snapshot=self._capture_background_mining()
+                staged=snapshot.payload
+                try:
+                    self._build_background_mining(snapshot)
+                    if not self._promote_background_mining(snapshot,staged)["promoted"]:
+                        raise RuntimeError("mined snapshot could not be promoted")
+                    self.last_mining["execution"]="synchronous"
+                    self.last_mining.pop("build_mode",None)
+                    return self.last_mining
+                finally:
+                    self._dispose_background_mining(staged)
+
+        def _mine_in_place(self):
             # Both PeTTa miner instances share the named recommendation scratch
             # space. Keep a metadata snapshot as well: if mining or clean-worker
             # compilation fails, the still-live old scorer and its model metadata

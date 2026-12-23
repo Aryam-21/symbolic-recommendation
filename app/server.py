@@ -280,7 +280,7 @@ BACKGROUND_MODEL_FIELDS = (
     "pair_rules", "_pair_rule_sources",
     "_active_rule_ids", "_active_pair_rule_ids", "last_pair_mining",
     "_click_base_rate", "_tie_break_stats",
-    "_active_mining_workspace_plans",
+    "_active_mining_workspace_plans", "_point_calibration_state",
 )
 SEMANTIC_CACHE_MAX_BYTES = 32 * 1024 * 1024
 SEMANTIC_CACHE_MAX_ENTRIES = 512

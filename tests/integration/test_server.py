@@ -1,5 +1,8 @@
 import unittest
+import copy 
+import threading
 
+from unittest import mock
 from recommendation.app.server import Lab, fixture
 from recommendation.mining.rule_parser import balanced_forms
 
@@ -13,6 +16,21 @@ class ChampionServerTest(unittest.TestCase):
             "pair_max_rules":8,
         })
         self.addCleanup(self.lab.close)
+    
+    def test_failure_inside_promotion_keeps_live_state(self):
+        def state():
+            return (self.lab.version,self.lab.engine.pid,
+                    self.lab.last_mined_at,
+                    self.lab._last_mined_event_sequence)
+        before=state()
+        # First call is the staged build, second is promotion.
+        with mock.patch.object(
+            self.lab,"_retained_live_relational_proofs",
+            side_effect=[{},RuntimeError("forced failure")],
+        ):
+            with self.assertRaisesRegex(RuntimeError,"forced failure"):
+                self.lab.mine()
+        self.assertEqual(state(),before)
 
     def test_real_fpminer_rules_are_compiled_into_petta(self):
         self.assertTrue(self.lab.mined_rules)
@@ -27,6 +45,105 @@ class ChampionServerTest(unittest.TestCase):
             for rule in self.lab.pair_rules for predicate,_value in rule["premises"]
         ))
 
+    def test_promotion_retires_the_old_engine(self):
+        old_engine=self.lab.engine
+        self.lab.mine()
+        self.assertIsNot(self.lab.engine,old_engine)
+        self.assertIsNone(old_engine.pid)
+        self.assertIsNotNone(self.lab.engine.pid)
+
+    def test_readers_wait_for_promotion_to_finish(self):
+        swapped,release=threading.Event(),threading.Event()
+        prune=self.lab._prune_mining_workspace_cache
+        def pause():
+            # Engine is swapped here, but caches are not yet cleared.
+            swapped.set()
+            release.wait(60)
+            return prune()
+        results={}
+        def run(name,call):
+            try: results[name]=call()
+            except BaseException as error: results[name]=error
+        def start(name,call):
+            thread=threading.Thread(target=run,args=(name,call))
+            thread.start()
+            return thread
+
+        with mock.patch.object(
+            self.lab,"_prune_mining_workspace_cache",side_effect=pause
+        ):
+            threads=[start("mine",self.lab.mine)]
+            try:
+                self.assertTrue(swapped.wait(60))
+                readers=[start("score",lambda:self.lab.score("u1")),
+                         start("feed",lambda:self.lab.feed_page("u1"))]
+                threads+=readers
+                for reader in readers:
+                    reader.join(5)
+                    self.assertTrue(reader.is_alive())
+            finally:
+                release.set()
+                for thread in threads: thread.join(60)
+
+        self.assertEqual(set(results),{"mine","score","feed"})
+        for result in results.values():
+            self.assertNotIsInstance(result,BaseException)
+
+    def _ranking(self):
+        rows=self.lab.score("u1",cache_result=False)
+        return [row["article"]["id"] for row in rows]
+
+    def test_failed_mine_keeps_previous_serving_state(self):
+        for stage in ("_mine_pairwise","_prewarm_serving_channels",
+                      "_promote_background_mining"):
+            with self.subTest(stage=stage):
+                rules=copy.deepcopy(self.lab.mined_rules)
+                pair_rules=copy.deepcopy(self.lab.pair_rules)
+                version=self.lab.version
+                pid=self.lab.engine.pid
+                ranking=self._ranking()
+                templates=dict(self.lab._point_channel_templates)
+
+                with mock.patch.object(
+                    self.lab,stage,
+                    side_effect=RuntimeError("forced failure"),
+                ):
+                    with self.assertRaisesRegex(RuntimeError,"forced failure"):
+                        self.lab.mine()
+
+                self.assertEqual(self.lab.mined_rules,rules)
+                self.assertEqual(self.lab.pair_rules,pair_rules)
+                self.assertEqual(self.lab.version,version)
+                self.assertEqual(self.lab.engine.pid,pid)
+                self.assertEqual(self.lab._point_channel_templates,templates)
+                self.assertEqual(self._ranking(),ranking)
+
+    def test_successful_mine_promotes_new_serving_state(self):
+        version=self.lab.version
+        pid=self.lab.engine.pid
+
+        result=self.lab.mine()
+
+        self.assertEqual(result["execution"],"synchronous")
+        self.assertEqual(self.lab.version,version+1)
+        self.assertNotEqual(self.lab.engine.pid,pid)
+        self.assertTrue(self._ranking())
+        rules=self.lab.mined_rules
+        version=self.lab.version
+        pid=self.lab.engine.pid
+        templates=dict(self.lab._point_channel_templates)
+
+        with mock.patch.object(
+            self.lab,"_prewarm_serving_channels",
+            side_effect=RuntimeError("forced failure"),
+        ):
+            with self.assertRaisesRegex(RuntimeError,"forced failure"):
+                self.lab.mine()
+
+        self.assertEqual(self.lab.mined_rules,rules)
+        self.assertEqual(self.lab.version,version)
+        self.assertEqual(self.lab.engine.pid,pid)
+        self.assertEqual(self.lab._point_channel_templates,templates)
     def test_architecture_is_fixed_but_bounded_parameters_are_configurable(self):
         configured=self.lab.configure({"min_support":3,"top_k":4})
         self.assertEqual(configured["min_support"],3)

@@ -1147,6 +1147,15 @@ def make_pairwise_ranking_mixin(
             return rows if limit==0 else rows[:limit]
 
         def score(self,user,candidates=None,contexts=None,limit=None,
+            include_context=False,apply_pairwise=True,cache_result=True):
+            # A promotion swaps engine and rules under this lock.
+            with self.lock:
+                return self._score_locked(
+                    user,candidates,contexts,limit,
+                    include_context,apply_pairwise,cache_result,
+                )
+            
+        def _score_locked(self,user,candidates=None,contexts=None,limit=None,
                   include_context=False,apply_pairwise=True,cache_result=True):
             score_started=time.perf_counter()
             if user not in self.data["users"]: raise ValueError(f"unknown user: {user}")
