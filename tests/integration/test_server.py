@@ -1,10 +1,38 @@
-import unittest
-import copy 
+import copy
+import inspect
+import sys
 import threading
-
+import types
+import unittest
 from unittest import mock
-from recommendation.app.server import Lab, fixture
+
+from recommendation.app.server import BACKGROUND_MODEL_FIELDS, Lab, fixture
 from recommendation.mining.rule_parser import balanced_forms
+
+
+class _ObservedLock:
+    """Delegate to a Lab lock and report which named threads ask for it."""
+
+    def __init__(self,lock,names):
+        self.lock=lock
+        self.attempted={name:threading.Event() for name in names}
+
+    def __enter__(self):
+        event=self.attempted.get(threading.current_thread().name)
+        if event is not None: event.set()
+        self.lock.acquire()
+        return self
+
+    def __exit__(self,*_exc):
+        self.lock.release()
+
+
+class _FakeEngine:
+    def __init__(self):
+        self.pid=1
+
+    def close(self):
+        self.pid=None
 
 
 class ChampionServerTest(unittest.TestCase):
@@ -23,13 +51,20 @@ class ChampionServerTest(unittest.TestCase):
                     self.lab.last_mined_at,
                     self.lab._last_mined_event_sequence)
         before=state()
-        # First call is the staged build, second is promotion.
+        retained=self.lab._retained_live_relational_proofs
+        entered=[]
+        def fail_in_promotion(*ledger):
+            # Only promotion passes the staged ledger.
+            if not ledger: return retained()
+            entered.append(True)
+            raise RuntimeError("forced failure")
         with mock.patch.object(
             self.lab,"_retained_live_relational_proofs",
-            side_effect=[{},RuntimeError("forced failure")],
+            side_effect=fail_in_promotion,
         ):
             with self.assertRaisesRegex(RuntimeError,"forced failure"):
                 self.lab.mine()
+        self.assertEqual(entered,[True])
         self.assertEqual(state(),before)
 
     def test_real_fpminer_rules_are_compiled_into_petta(self):
@@ -52,39 +87,189 @@ class ChampionServerTest(unittest.TestCase):
         self.assertIsNone(old_engine.pid)
         self.assertIsNotNone(self.lab.engine.pid)
 
-    def test_readers_wait_for_promotion_to_finish(self):
-        swapped,release=threading.Event(),threading.Event()
-        prune=self.lab._prune_mining_workspace_cache
-        def pause():
-            # Engine is swapped here, but caches are not yet cleared.
-            swapped.set()
-            release.wait(60)
-            return prune()
-        results={}
-        def run(name,call):
-            try: results[name]=call()
-            except BaseException as error: results[name]=error
-        def start(name,call):
-            thread=threading.Thread(target=run,args=(name,call))
-            thread.start()
-            return thread
-
+    def test_interrupted_cleanup_after_swap_leaves_one_version(self):
+        old_engine=self.lab.engine
+        version=self.lab.version
         with mock.patch.object(
-            self.lab,"_prune_mining_workspace_cache",side_effect=pause
+            self.lab,"_prune_mining_workspace_cache",
+            side_effect=KeyboardInterrupt,
         ):
-            threads=[start("mine",self.lab.mine)]
+            with self.assertRaises(KeyboardInterrupt):
+                self.lab.mine()
+        self.assertEqual(self.lab.version,version+1)
+        self.assertEqual(self.lab.last_mining["version"],version+1)
+        self.assertIsNot(self.lab.engine,old_engine)
+        self.assertIsNone(old_engine.pid)
+        self.assertTrue(self._ranking())
+
+    def test_interrupt_at_any_promotion_line_never_mixes_state(self):
+        """Raise at each line of promotion; state must be all old or all new."""
+        lab=self.lab
+        promote=type(lab)._promote_background_mining
+        source,first=inspect.getsourcelines(promote)
+        # An interrupt inside the cleanup itself would be a second interrupt.
+        cleanup=first+next(
+            index for index,line in enumerate(source)
+            if line.strip()=="finally:"
+        )
+        fields=("version","config","last_mining","_live_relational_proof_ledger",
+                "_loaded_point_channels","_point_channel_proof_cache",
+                "_point_channel_templates","_loaded_pair_channels",
+                "_pair_channel_proof_cache","_pair_channel_templates",
+                "_pair_calibration_cache")
+        original=dict(lab.__dict__)
+
+        def restore():
+            lab.__dict__.clear()
+            lab.__dict__.update(original)
+        self.addCleanup(restore)
+
+        def attempt(stop_at):
+            restore()
+            old,new=_FakeEngine(),_FakeEngine()
+            lab.engine=old
+            lab.lock=threading.RLock()
+            lab._prune_mining_workspace_cache=lambda: {}
+            staged=types.SimpleNamespace(
+                **{field:object() for field in (*BACKGROUND_MODEL_FIELDS,*fields)}
+            )
+            staged.engine,staged.config=new,lab.config
+            staged.version,staged.last_mining=lab.version+1,{}
+            staged._live_relational_proof_ledger={}
+            snapshot=types.SimpleNamespace(
+                base_version=lab.version,event_sequence=lab._event_sequence
+            )
+            before=dict(lab.__dict__)
+            lines=[]
+            def trace(frame,event,_arg):
+                if frame.f_code is not promote.__code__: return None
+                if event=="line" and frame.f_lineno<cleanup:
+                    lines.append(frame.f_lineno)
+                    if len(lines)==stop_at: raise KeyboardInterrupt
+                return trace
+            previous=sys.gettrace()
+            sys.settrace(trace)
             try:
-                self.assertTrue(swapped.wait(60))
-                readers=[start("score",lambda:self.lab.score("u1")),
-                         start("feed",lambda:self.lab.feed_page("u1"))]
-                threads+=readers
-                for reader in readers:
-                    reader.join(5)
-                    self.assertTrue(reader.is_alive())
+                lab._promote_background_mining(snapshot,staged)
+            except KeyboardInterrupt:
+                pass
+            finally:
+                sys.settrace(previous)
+            changed={key for key,value in lab.__dict__.items()
+                     if key not in before or before[key] is not value}
+            return len(lines),changed,old,new,staged
+
+        total,published,*_=attempt(None)
+        self.assertIn("version",published)
+        for stop_at in range(1,total+1):
+            with self.subTest(line=stop_at):
+                _,changed,old,new,staged=attempt(stop_at)
+                if lab.engine is old:
+                    self.assertEqual(changed,set())
+                    self.assertIsNotNone(old.pid)
+                    self.assertIs(staged.engine,new)
+                else:
+                    self.assertIs(lab.engine,new)
+                    self.assertEqual(changed,published)
+                    self.assertIsNone(old.pid)
+                    self.assertIsNone(staged.engine)
+
+    def test_first_score_after_mine_reuses_warmed_channels(self):
+        self.lab.mine()
+        self.assertTrue(self.lab._point_channel_proof_cache)
+        engine=self.lab.engine
+        with mock.patch.object(
+            engine,"query_many",wraps=engine.query_many
+        ) as query:
+            self.assertTrue(self._ranking())
+        queries=[atom for call in query.call_args_list for atom in call.args[0]]
+        self.assertFalse(
+            [atom for atom in queries
+             if "(PointSignal " in atom or "(PairSignal " in atom]
+        )
+
+    def _pause_mine(self,target,name,should_pause=lambda args: True):
+        """Run mine() in a thread and hold it inside one of its own calls."""
+        paused,release=threading.Event(),threading.Event()
+        original=getattr(target,name)
+        results={}
+        def pause(*args,**kwargs):
+            result=original(*args,**kwargs)
+            if (threading.current_thread().name=="mine"
+                    and not paused.is_set() and should_pause(args)):
+                paused.set()
+                release.wait(120)
+            return result
+        def run():
+            try: results["mine"]=self.lab.mine()
+            except BaseException as error: results["mine"]=error
+        patcher=mock.patch.object(target,name,side_effect=pause)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        thread=threading.Thread(target=run,name="mine")
+        thread.start()
+        self.addCleanup(thread.join,120)
+        self.addCleanup(release.set)
+        self.assertTrue(paused.wait(120),f"mine did not pause: {results}")
+        return thread,release,results
+
+    def test_feedback_during_capture_stays_pending(self):
+        users=self.lab.data["users"]
+        miner,release,results=self._pause_mine(
+            copy,"deepcopy",lambda args: args[0] is users
+        )
+        lock=_ObservedLock(self.lab.lock,("feedback",))
+        with mock.patch.object(self.lab,"lock",lock):
+            feedback=threading.Thread(
+                target=self.lab.event,args=("u1","n1","skip"),name="feedback"
+            )
+            feedback.start()
+            # Fixed code blocks on the lock; unlocked code just finishes.
+            while feedback.is_alive() and not lock.attempted["feedback"].wait(0.05):
+                pass
+            release.set()
+            miner.join(120); feedback.join(120)
+        self.assertNotIsInstance(results["mine"],BaseException)
+        self.assertEqual(self.lab.pending_events,1)
+        self.assertEqual(
+            self.lab._event_sequence,self.lab._last_mined_event_sequence+1
+        )
+
+    def test_readers_wait_for_promotion_to_finish(self):
+        miner,release,results=self._pause_mine(
+            self.lab,"_prune_mining_workspace_cache"
+        )
+        entered={"score":threading.Event(),"feed":threading.Event()}
+        def recording(name,method):
+            original=getattr(self.lab,method)
+            def record(*args,**kwargs):
+                if threading.current_thread().name==name: entered[name].set()
+                return original(*args,**kwargs)
+            return mock.patch.object(self.lab,method,side_effect=record)
+        def run(name,call):
+            try: results[name]=call("u1")
+            except BaseException as error: results[name]=error
+        lock=_ObservedLock(self.lab.lock,("score","feed"))
+        # Each method is the first work done inside its reader's lock.
+        with recording("score","_score_locked"), \
+                recording("feed","_prune_feed_sessions"), \
+                mock.patch.object(self.lab,"lock",lock):
+            readers=[threading.Thread(target=run,name=name,args=(name,call))
+                     for name,call in (("score",self.lab.score),
+                                       ("feed",self.lab.feed_page))]
+            for reader in readers: reader.start()
+            try:
+                for name in entered:
+                    self.assertTrue(lock.attempted[name].wait(60),
+                                    f"{name} never tried the lock")
+                    self.assertFalse(entered[name].is_set(),
+                                     f"{name} ran during promotion")
             finally:
                 release.set()
-                for thread in threads: thread.join(60)
-
+                miner.join(120)
+                for reader in readers: reader.join(120)
+        for name,event in entered.items():
+            self.assertTrue(event.is_set(),f"{name} never ran")
         self.assertEqual(set(results),{"mine","score","feed"})
         for result in results.values():
             self.assertNotIsInstance(result,BaseException)

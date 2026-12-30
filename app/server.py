@@ -1342,6 +1342,17 @@ class Lab(
 
     def event(self,user,article,action,context=None,impression=None,*,
               feed_session=None,queue_revision=None,feed_position=None):
+        # Mining captures events and their sequence under this lock, so the
+        # whole mutation must be atomic with respect to that capture.
+        with self.lock:
+            return self._event_locked(
+                user,article,action,context,impression,
+                feed_session=feed_session,queue_revision=queue_revision,
+                feed_position=feed_position,
+            )
+
+    def _event_locked(self,user,article,action,context,impression,*,
+                      feed_session,queue_revision,feed_position):
         if user not in self.data["users"] or str(article) not in self._articles: raise ValueError("unknown user or article")
         observed_action=action
         action=self._canonical_action(action)

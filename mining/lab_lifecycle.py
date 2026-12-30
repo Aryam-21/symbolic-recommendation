@@ -1849,85 +1849,106 @@ def make_model_lifecycle_mixin(
 
         def _promote_background_mining(self,snapshot,staged):
             """Adopt one coherent staged rule/worker snapshot if it is still current."""
-            old_engine=None
-            with self.lock:
-                if (self._closed or self.version!=snapshot.base_version
-                        or self.config!=staged.config):
-                    return {"promoted":False,"reason":"stale_source"}
-                if staged.engine is None or staged.engine.pid is None:
-                    raise RuntimeError("staged PeTTaChainer worker is not ready")
-                expected_version=snapshot.base_version+1
-                if staged.version!=expected_version:
-                    raise RuntimeError("staged mining version is inconsistent")
-                # The build may overlap newly served cards or accepted feedback.
-                # Preserve only proof records that remain reachable from the
-                # current event/served-context ledgers before retiring old caches.
-                retained_relational_proofs=self._retained_live_relational_proofs(
-                    getattr(staged,"_live_relational_proof_ledger",{})
-                )
+            previous_engine=adopted_engine=None
+            try:
+                with self.lock:
+                    if (self._closed or self.version!=snapshot.base_version
+                            or self.config!=staged.config):
+                        return {"promoted":False,"reason":"stale_source"}
+                    if staged.engine is None or staged.engine.pid is None:
+                        raise RuntimeError("staged PeTTaChainer worker is not ready")
+                    expected_version=snapshot.base_version+1
+                    if staged.version!=expected_version:
+                        raise RuntimeError("staged mining version is inconsistent")
+                    # The build may overlap newly served cards or accepted feedback.
+                    # Preserve only proof records that remain reachable from the
+                    # current event/served-context ledgers before retiring old caches.
+                    retained_relational_proofs=self._retained_live_relational_proofs(
+                        getattr(staged,"_live_relational_proof_ledger",{})
+                    )
+                    mining_report={
+                        **(staged.last_mining or {}),
+                        "version":expected_version,
+                        "execution":"background",
+                        "build_mode":BACKGROUND_MINING_BUILD_MODE,
+                        "event_sequence":snapshot.event_sequence,
+                        "workspace_prune":{"removed":[],"error":None,"deferred":True},
+                    }
 
-                old_engine=self.engine
-                self.engine=staged.engine; staged.engine=None
-                for field in BACKGROUND_MODEL_FIELDS:
-                    setattr(self,field,getattr(staged,field))
+                    # Prepare the whole new serving state without touching the
+                    # live one, so that it can be installed in a single step.
+                    published={
+                        field:getattr(staged,field)
+                        for field in BACKGROUND_MODEL_FIELDS
+                    }
                     # Absent until a mine has found pair cases.
                     if hasattr(staged,"_pair_calibration_cache"):
-                        self._pair_calibration_cache=staged._pair_calibration_cache
-                self.version=expected_version
-                self._last_mined_event_sequence=snapshot.event_sequence
-                self.pending_events=max(
-                    0,self._event_sequence-self._last_mined_event_sequence
-                )
-                self.last_mined_at=time.time()
-                workspace_prune={
-                    **self._prune_mining_workspace_cache(),"deferred":False,
-                }
-                self.last_mining={
-                    **(staged.last_mining or {}),
-                    "version":self.version,
-                    "execution":"background",
-                    "build_mode":BACKGROUND_MINING_BUILD_MODE,
-                    "event_sequence":snapshot.event_sequence,
-                    "workspace_prune":workspace_prune,
-                }
-                self._loaded_candidates.clear(); self._loaded_pairs.clear()
-                self._loaded_point_channels.clear()
-                self._point_channel_proof_cache.clear()
-                self._point_channel_templates.clear()
-                self._point_query_calls=0; self._point_query_roots=0
-                self._point_pruned_query_roots=0
-                self._point_channel_activations=0
-                self._point_reused_channel_activations=0
-                self._last_point_completeness={}
-                self._last_point_cache_stats={}
-                self._loaded_pair_channels.clear()
-                self._proof_cache.clear(); self._pair_proof_cache.clear()
-                self._pair_channel_proof_cache.clear()
-                self._pair_channel_templates.clear(); self._pair_case_attrs.clear()
-                self._pair_margin_cache.clear(); self._pair_proof_origins.clear()
-                self._relational_feature_cache.clear()
-                self._loaded_relational_statements.clear()
-                self._live_relational_proof_ledger=retained_relational_proofs
-                self._candidate_relational_proof_refs.clear()
-                self._relational_query_calls=0
-                self._relational_query_roots=0
-                # Preserve the bounded served-impression ledger so feedback from a
-                # card rendered immediately before promotion remains valid. Its
-                # unserved queue is upgraded through the new scorer on that event;
-                # an ordinary next-page request receives normal version-reset
-                # semantics instead.
-                self.feed_cache.clear()
-                outcome={
-                    "promoted":True,"version":self.version,
-                    "event_sequence":snapshot.event_sequence,
-                    "pending_events":self.pending_events,
-                }
-            # No request can still hold the previous engine after the Lab lock was
-            # acquired above. Retiring it outside that lock keeps new feeds available.
-            try:
-                old_engine.close()
-            except BaseException:
-                pass
+                        published["_pair_calibration_cache"]=staged._pair_calibration_cache
+                    published.update(
+                        engine=staged.engine,
+                        version=expected_version,
+                        _last_mined_event_sequence=snapshot.event_sequence,
+                        pending_events=max(
+                            0,self._event_sequence-snapshot.event_sequence
+                        ),
+                        last_mined_at=time.time(),
+                        last_mining=mining_report,
+                        # Proof-channel templates depend only on the promoted rules
+                        # and describe facts already loaded in the adopted worker.
+                        _loaded_point_channels=staged._loaded_point_channels,
+                        _point_channel_proof_cache=staged._point_channel_proof_cache,
+                        _point_channel_templates=staged._point_channel_templates,
+                        _loaded_pair_channels=staged._loaded_pair_channels,
+                        _pair_channel_proof_cache=staged._pair_channel_proof_cache,
+                        _pair_channel_templates=staged._pair_channel_templates,
+                        _loaded_candidates=set(), _loaded_pairs=set(),
+                        _point_query_calls=0, _point_query_roots=0,
+                        _point_pruned_query_roots=0,
+                        _point_channel_activations=0,
+                        _point_reused_channel_activations=0,
+                        _last_point_completeness={},
+                        _last_point_cache_stats={},
+                        _proof_cache={}, _pair_proof_cache={},
+                        _pair_case_attrs={},
+                        _pair_margin_cache={}, _pair_proof_origins={},
+                        _relational_feature_cache={},
+                        _loaded_relational_statements=set(),
+                        _live_relational_proof_ledger=retained_relational_proofs,
+                        _candidate_relational_proof_refs={},
+                        _relational_query_calls=0,
+                        _relational_query_roots=0,
+                        # The served-impression ledger is deliberately preserved,
+                        # so feedback on a card rendered just before promotion
+                        # remains valid. Only the page cache is reset.
+                        feed_cache=type(self.feed_cache)(),
+                    )
+                    previous_engine,adopted_engine=self.engine,staged.engine
+                    # Keep the old values alive so that no finalizer can run
+                    # partway through the update.
+                    replaced=dict(self.__dict__)
+                    # One C-level call: an interrupt lands before or after it,
+                    # never between two fields.
+                    self.__dict__.update(published)
+
+                    # Pruning can block, and so can be interrupted. The new state
+                    # is already fully published by this point.
+                    mining_report["workspace_prune"]={
+                        **self._prune_mining_workspace_cache(),"deferred":False,
+                    }
+                    outcome={
+                        "promoted":True,"version":self.version,
+                        "event_sequence":snapshot.event_sequence,
+                        "pending_events":self.pending_events,
+                    }
+            finally:
+                # If the new state was installed, the Lab owns the new worker
+                # and the old one is retired. Holders of the lock are done with it.
+                if adopted_engine is not None and self.engine is adopted_engine:
+                    staged.engine=None
+                    try:
+                        previous_engine.close()
+                    except BaseException:
+                        pass
             return outcome
 
         def _background_remine_due(self):
