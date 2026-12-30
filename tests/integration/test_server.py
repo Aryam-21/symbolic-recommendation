@@ -1,5 +1,6 @@
 import copy
 import inspect
+import signal
 import sys
 import threading
 import types
@@ -102,16 +103,10 @@ class ChampionServerTest(unittest.TestCase):
         self.assertIsNone(old_engine.pid)
         self.assertTrue(self._ranking())
 
-    def test_interrupt_at_any_promotion_line_never_mixes_state(self):
-        """Raise at each line of promotion; state must be all old or all new."""
+    def _promotion_harness(self):
+        """Run promotion on stand-ins, calling on_line before each traced line."""
         lab=self.lab
-        promote=type(lab)._promote_background_mining
-        source,first=inspect.getsourcelines(promote)
-        # An interrupt inside the cleanup itself would be a second interrupt.
-        cleanup=first+next(
-            index for index,line in enumerate(source)
-            if line.strip()=="finally:"
-        )
+        promote=inspect.unwrap(type(lab)._promote_background_mining)
         fields=("version","config","last_mining","_live_relational_proof_ledger",
                 "_loaded_point_channels","_point_channel_proof_cache",
                 "_point_channel_templates","_loaded_pair_channels",
@@ -124,7 +119,7 @@ class ChampionServerTest(unittest.TestCase):
             lab.__dict__.update(original)
         self.addCleanup(restore)
 
-        def attempt(stop_at):
+        def attempt(on_line=lambda count,line: None):
             restore()
             old,new=_FakeEngine(),_FakeEngine()
             lab.engine=old
@@ -143,36 +138,71 @@ class ChampionServerTest(unittest.TestCase):
             lines=[]
             def trace(frame,event,_arg):
                 if frame.f_code is not promote.__code__: return None
-                if event=="line" and frame.f_lineno<cleanup:
+                if event=="line":
                     lines.append(frame.f_lineno)
-                    if len(lines)==stop_at: raise KeyboardInterrupt
+                    on_line(len(lines),frame.f_lineno)
                 return trace
+            interrupted=False
             previous=sys.gettrace()
             sys.settrace(trace)
             try:
                 lab._promote_background_mining(snapshot,staged)
             except KeyboardInterrupt:
-                pass
+                interrupted=True
             finally:
                 sys.settrace(previous)
             changed={key for key,value in lab.__dict__.items()
                      if key not in before or before[key] is not value}
-            return len(lines),changed,old,new,staged
+            return types.SimpleNamespace(
+                lines=len(lines),changed=changed,old=old,new=new,
+                staged=staged,interrupted=interrupted,
+            )
+        return promote,attempt
 
-        total,published,*_=attempt(None)
-        self.assertIn("version",published)
-        for stop_at in range(1,total+1):
+    def test_error_at_any_promotion_line_never_mixes_state(self):
+        """Raise at each line of promotion; state must be all old or all new."""
+        promote,attempt=self._promotion_harness()
+        source,first=inspect.getsourcelines(promote)
+        # Signals raised during cleanup are covered by the next test.
+        cleanup=first+next(
+            index for index,line in enumerate(source)
+            if line.strip()=="finally:"
+        )
+        clean=attempt()
+        self.assertIn("version",clean.changed)
+        for stop_at in range(1,clean.lines+1):
+            def fail(count,line):
+                if count==stop_at and line<cleanup: raise KeyboardInterrupt
             with self.subTest(line=stop_at):
-                _,changed,old,new,staged=attempt(stop_at)
-                if lab.engine is old:
-                    self.assertEqual(changed,set())
-                    self.assertIsNotNone(old.pid)
-                    self.assertIs(staged.engine,new)
+                run=attempt(fail)
+                if self.lab.engine is run.old:
+                    self.assertEqual(run.changed,set())
+                    self.assertIsNotNone(run.old.pid)
+                    self.assertIs(run.staged.engine,run.new)
                 else:
-                    self.assertIs(lab.engine,new)
-                    self.assertEqual(changed,published)
-                    self.assertIsNone(old.pid)
-                    self.assertIsNone(staged.engine)
+                    self.assertIs(self.lab.engine,run.new)
+                    self.assertEqual(run.changed,clean.changed)
+                    self.assertIsNone(run.old.pid)
+                    self.assertIsNone(run.staged.engine)
+
+    def test_repeated_ctrl_c_waits_for_promotion_and_cleanup(self):
+        """Send two real signals from each line, including the cleanup lines."""
+        _,attempt=self._promotion_harness()
+        handler=signal.getsignal(signal.SIGINT)
+        clean=attempt()
+        for first_at in range(1,clean.lines+1):
+            def interrupt(count,_line):
+                if count in (first_at,first_at+1):
+                    signal.raise_signal(signal.SIGINT)
+            with self.subTest(line=first_at):
+                run=attempt(interrupt)
+                self.assertTrue(run.interrupted)
+                self.assertIs(self.lab.engine,run.new)
+                self.assertEqual(run.changed,clean.changed)
+                self.assertIsNone(run.old.pid)
+                self.assertIsNotNone(run.new.pid)
+                self.assertIsNone(run.staged.engine)
+                self.assertIs(signal.getsignal(signal.SIGINT),handler)
 
     def test_first_score_after_mine_reuses_warmed_channels(self):
         self.lab.mine()

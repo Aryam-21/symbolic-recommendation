@@ -7,9 +7,11 @@ import hmac
 import json
 import math
 import random
+import signal
 import threading
 import time
 from collections import Counter, OrderedDict
+from contextlib import contextmanager
 
 from ..app.async_mining import MiningSnapshot
 from ..app.reasoner import IsolatedPeTTaChainer
@@ -26,6 +28,30 @@ from .retention import retain_complete_units
 from .rule_parser import (
     FEATURES, POSITIVE, parse_rules,
 )
+
+
+@contextmanager
+def _deferred_interrupts():
+    """Hold Ctrl+C and termination requests until the block has finished."""
+    if threading.current_thread() is not threading.main_thread():
+        # Python runs signal handlers on the main thread only.
+        yield
+        return
+    received=[]; previous={}
+    def hold(number,_frame):
+        received.append(number)
+    try:
+        for number in (signal.SIGTERM,signal.SIGINT):
+            handler=signal.getsignal(number)
+            if callable(handler):
+                previous[number]=handler
+                signal.signal(number,hold)
+        yield
+    finally:
+        for number,handler in previous.items():
+            signal.signal(number,handler)
+        if received:
+            previous[received[0]](received[0],None)
 
 
 def make_model_lifecycle_mixin(
@@ -1847,6 +1873,7 @@ def make_model_lifecycle_mixin(
                 engine.close()
                 staged.engine=None
 
+        @_deferred_interrupts()
         def _promote_background_mining(self,snapshot,staged):
             """Adopt one coherent staged rule/worker snapshot if it is still current."""
             previous_engine=adopted_engine=None
